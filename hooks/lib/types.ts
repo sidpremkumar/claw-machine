@@ -101,6 +101,16 @@ export interface Config {
   projectBiasMin: number
   recentKeep: number
   textFooterEntrypoints: string[]
+  savings: Savings
+}
+
+// Savings: the guesses behind /route. prices are [input, output] dollars per million tokens.
+export interface Savings {
+  prices: Record<Family, [number, number]>
+  callsPerPrompt: number
+  freshInputTokens: number
+  outputTokens: number
+  cacheReadRate: number
 }
 
 export const DEFAULT_CONFIG: Config = {
@@ -116,4 +126,5 @@ export const DEFAULT_CONFIG: Config = {
   projectBiasMin: 3,
   recentKeep: 20,
   textFooterEntrypoints: ['t3-code'],
+  savings: { prices: { haiku: [1, 5], sonnet: [3, 15], opus: [5, 25] }, callsPerPrompt: 4, freshInputTokens: 6000, outputTokens: 1200, cacheReadRate: 0.1 },
 }

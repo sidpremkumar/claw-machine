@@ -116,6 +116,7 @@ Each subagent gets its own model, chosen from the task Claude writes for it, thr
 - **Status line.** The current route and its reason.
 - **`/router`.** The current route, pins and context size.
 - **`/router stats`.** Decisions by tier over the last 7 days, the rescue rate per tier (how often you had to move a prompt up: the main quality number), how often the judge runs, risk-floor hits and their top patterns, a subagents line, and how often long sessions handed routine work to a subagent.
+- **`/route [days]`.** An estimate of the money routing saved: what your prompts and subagents cost as routed, against the same work all on Opus at high effort, split by model. Also `/router savings` and `router savings` in a shell. See [How the savings estimate works](#how-the-savings-estimate-works).
 
 `ROUTER_UI=off` hides the footer and the status line.
 
@@ -125,6 +126,7 @@ Each subagent gets its own model, chosen from the task Claude writes for it, thr
 | --- | --- |
 | *(nothing)* | current route and why |
 | `stats [days]` | decisions, rescue rate per tier, judge rate |
+| `savings [days]` (or just `/route`) | estimated money saved against running everything on Opus |
 | `up` · `down` · `good` · `wrong <model>` | the same as `!up` and the rest |
 | `agents` · `agent [n] <model\|up\|down\|good>` | list or correct subagents |
 | `rule <tier> <regex>` | always route matching prompts to that tier |
@@ -158,6 +160,19 @@ router stats 14
 
 If you use a custom `CLAUDE_CONFIG_DIR`, set it for the CLI too, since each config directory learns separately.
 
+## How the savings estimate works
+
+Claude Code doesn't give the mod your token counts, so `/route` is a model, not a bill. For each routed prompt and each subagent it prices the work twice: on the model that was picked, and as Opus at high effort. The price uses the context size the router logged (reread on each call at a cached rate), plus a fixed guess of fresh input and output tokens, with output scaled by effort. The default prices are in dollars per million tokens, `[input, output]`.
+
+```json
+"savings": {
+  "prices": { "haiku": [1, 5], "sonnet": [3, 15], "opus": [5, 25] },
+  "callsPerPrompt": 4, "freshInputTokens": 6000, "outputTokens": 1200, "cacheReadRate": 0.1
+}
+```
+
+Put your own numbers in `config.json` in the data folder. Prompts the risk floor or the switch guard kept on Opus save nothing, and models that Claude named itself for a subagent aren't counted. On a subscription the figure is the usage you didn't spend, not money you were charged. Work the switch guard hands to a subagent isn't priced separately, so long-session savings are understated.
+
 ## Your data
 
 Everything lives in plain files under `~/.claude/plugins/data/model-router/` (or under your `CLAUDE_CONFIG_DIR`). The folder keeps the name `model-router`, the mod's first name, so nothing an earlier install learned is lost. The mod re-reads rules and examples before every prompt, so edits take effect immediately.
@@ -189,6 +204,7 @@ Prompt text is never written to disk unless you set `logPromptText`. The router 
 | `learnThreshold` | `0.5` | how many content words a prompt must share with a correction to reuse it |
 | `projectBiasMin` | `3` | net corrections in one direction before a project's bias kicks in |
 | `logPromptText` | `false` | also log prompt text in the decision files |
+| `savings` | the prices and token guesses behind `/route`; see [How the savings estimate works](#how-the-savings-estimate-works) |
 | `textFooterEntrypoints` | `["t3-code"]` | apps where the model writes the footer itself |
 
 ## Is it working?
@@ -209,7 +225,7 @@ To run every session from your working copy, add it to `CLAUDE_CODE_PLUGIN_DIRS`
 | Path | |
 | ---- | --- |
 | `hooks/register.ts` | wiring: the hooks, `/router`, state |
-| `hooks/lib/` | pure logic: `classify`, `risk`, `learn`, `judge`, `guard`, `overrides`, `stats`, `store` |
+| `hooks/lib/` | pure logic: `classify`, `risk`, `learn`, `judge`, `guard`, `overrides`, `stats`, `savings`, `store` |
 | `bin/router.ts` | the terminal CLI |
 | `config.json`, `risk-rules.json` | shipped defaults, copied into your data folder on first run |
 | `tests/` | unit tests |

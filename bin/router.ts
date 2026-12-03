@@ -18,6 +18,7 @@ import { hashOf, matchRule, nearest, suggestRule, tokens } from '../hooks/lib/le
 import { parseAgentFeedback, parseFeedback, tierAfter, type Feedback } from '../hooks/lib/overrides.ts'
 import { DEFAULT_RISK, compileRisk, riskMatches } from '../hooks/lib/risk.ts'
 import { DEFAULT_HANDOFF, matchHandoff } from '../hooks/lib/handoff.ts'
+import { savingsText } from '../hooks/lib/savings.ts'
 import { agentRow, decisionLine, statsText, tierLabel } from '../hooks/lib/stats.ts'
 import type { Decision, Example, Rules, Tier } from '../hooks/lib/types.ts'
 import { ROUTES, cap, parseTier, tierIndex } from '../hooks/lib/types.ts'
@@ -129,10 +130,11 @@ function main(argv: string[]): string {
         `claw-machine · data in ${DIR}`,
         `rules: ${rules.keywords.length} keyword, ${rules.risk.length} risk categories   examples: ${readJsonl(EXAMPLES).length}   decisions: ${allDecisions().length}`,
         last ? `last route: ${decisionLine(last)}` : 'last route: none yet',
-        '', 'router stats | last | up | down | good | wrong <model> | agents | agent [n] <model> | rule <tier> <regex> | rules | try <prompt>',
+        '', 'router stats | savings | last | up | down | good | wrong <model> | agents | agent [n] <model> | rule <tier> <regex> | rules | try <prompt>',
       ].join('\n')
     }
     case 'stats': return statsText(allDecisions(), Number(rest[0]) || 7, Date.now())
+    case 'savings': case 'saved': case 'money': return savingsText(allDecisions(), Number(rest[0]) || 7, Date.now(), readJson<{ savings?: object }>(join(DIR, 'config.json'), {}).savings)
     case 'last': return readJson<RecentRow[]>(RECENT, []).filter((d) => !d.agent).slice(-(Number(rest[0]) || 10)).map(decisionLine).join('\n') || 'none yet'
     case 'up': case 'down': case 'good': case 'ok': case 'wrong': case 'bad': return feedback(argv)
     case 'rule': {

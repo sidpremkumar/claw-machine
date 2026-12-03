@@ -21,6 +21,7 @@ import { emptyPrompt, envOff, parseAgentFeedback, parseFeedback, parseOverride, 
 import { applyGuard, delegateNote, delegatedTier } from './lib/guard.ts'
 import { handoffNote, matchHandoff, type HandoffRule } from './lib/handoff.ts'
 import { judge, summarize } from './lib/judge.ts'
+import { savingsText } from './lib/savings.ts'
 import { loadConfig, loadRules, loadExamples, saveRules, saveExamples, writeDecisions, readAllDecisions, pushRecent, rulesPath } from './lib/store.ts'
 import { agentRow, agentsBrief, agentsShort, decisionLine, footerLine, statsText, tierLabel, whyOf } from './lib/stats.ts'
 
@@ -67,6 +68,7 @@ const AGENT_TEXTS = new Map<string, { label: string; text: string }>()
 const HELP = [
   '/router                 current route and why',
   '/router stats [days]    decisions by tier, rescue rate, judge call rate',
+  '/route [days]           estimated money saved vs running everything on Opus (also /router savings)',
   '/router up | down       the last prompt should have run one tier higher / lower (learns)',
   '/router wrong <model>   …or name the tier: haiku, sonnet, opus, T0-T3',
   '/router good            the last route was right (reinforces)',
@@ -330,6 +332,7 @@ async function routerCommand($: EngineInterface, args: string): Promise<string> 
     case '': return currentText()
     case 'help': return HELP
     case 'stats': return statsText(await readAllDecisions($), Number(words[1]) || 7, Date.now())
+    case 'savings': case 'saved': case 'money': return savingsText(await readAllDecisions($), Number(words[1]) || 7, Date.now(), S.cfg.savings)
     case 'on': S.on = true; await persist($); status($, S.current ? routeLine(S.current) : 'router: on'); return 'router: on'
     case 'off': S.on = false; status($, undefined); await persist($); return 'router: off for this session; Claude Code picks the model'
     case 'up': case 'down': case 'good': case 'ok': case 'wrong': case 'bad': {
@@ -407,7 +410,13 @@ export const register: Register = (on) => {
       await $.command.register({
         name: 'router',
         description: 'claw-machine model router: route, stats, feedback (up/down/wrong), rules, pin, on/off',
-        argumentHint: 'stats | up | down | wrong <model> | agents | agent [n] <model> | rule <tier> <regex> | rules | pin <model> | unpin | last | on | off',
+        argumentHint: 'stats | savings | up | down | wrong <model> | agents | agent [n] <model> | rule <tier> <regex> | rules | pin <model> | unpin | last | on | off',
+        immediate: true,
+      })
+      await $.command.register({
+        name: 'route',
+        description: 'claw-machine: what routing saved vs running everything on Opus (estimate)',
+        argumentHint: '[days]',
         immediate: true,
       })
     } catch {}
@@ -578,6 +587,9 @@ export const register: Register = (on) => {
     }
     return next(e)
   }).catch(($, e, next) => next(e))
+
+  on('command.run', { command: 'route' }, async ($, e) => ({ text: await routerCommand($, `savings ${e.args ?? ''}`) }))
+    .catch(() => ({ text: 'router: the command failed; run with claude --debug to see why' }))
 
   on('command.run', { command: 'router' }, async ($, e) => ({ text: await routerCommand($, e.args) }))
     .catch(() => ({ text: 'router: the command failed; run with claude --debug to see why' }))

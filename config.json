@@ -18,5 +18,25 @@
   "recentKeep": 20,
   "textFooterEntrypoints": [
     "t3-code"
-  ]
+  ],
+  "savings": {
+    "prices": {
+      "haiku": [
+        1,
+        5
+      ],
+      "sonnet": [
+        3,
+        15
+      ],
+      "opus": [
+        5,
+        25
+      ]
+    },
+    "callsPerPrompt": 4,
+    "freshInputTokens": 6000,
+    "outputTokens": 1200,
+    "cacheReadRate": 0.1
+  }
 }
