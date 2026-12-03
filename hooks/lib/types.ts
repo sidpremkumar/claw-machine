@@ -68,6 +68,7 @@ export interface Decision {
   delegate?: Tier // main prompt: the guard kept the model and suggested a subagent on this tier
   delegated?: boolean // subagent: spawned during such a prompt, so it took routine work off the main model
   mid_run?: boolean // a subagent moved up while running (it touched a risky file or command)
+  usage?: Usage // the real tokens its turn used, added when the turn completed
   prompt_text?: string
 }
 
@@ -104,13 +105,17 @@ export interface Config {
   savings: Savings
 }
 
-// Savings: the guesses behind /route. prices are [input, output] dollars per million tokens.
+// Usage: the token counts Claude Code reported for the turn(s) a decision ran, and the model that answered.
+export interface Usage { in: number; out: number; cacheRead: number; cacheWrite: number; model: string }
+
+// Savings: the prices and guesses behind /route. prices are [input, output] dollars per million tokens.
 export interface Savings {
   prices: Record<Family, [number, number]>
   callsPerPrompt: number
   freshInputTokens: number
   outputTokens: number
   cacheReadRate: number
+  cacheWriteRate: number
 }
 
 export const DEFAULT_CONFIG: Config = {
@@ -126,5 +131,5 @@ export const DEFAULT_CONFIG: Config = {
   projectBiasMin: 3,
   recentKeep: 20,
   textFooterEntrypoints: ['t3-code'],
-  savings: { prices: { haiku: [1, 5], sonnet: [3, 15], opus: [5, 25] }, callsPerPrompt: 4, freshInputTokens: 6000, outputTokens: 1200, cacheReadRate: 0.1 },
+  savings: { prices: { haiku: [1, 5], sonnet: [3, 15], opus: [5, 25] }, callsPerPrompt: 4, freshInputTokens: 6000, outputTokens: 1200, cacheReadRate: 0.1, cacheWriteRate: 1.25 },
 }

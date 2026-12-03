@@ -116,7 +116,7 @@ Each subagent gets its own model, chosen from the task Claude writes for it, thr
 - **Status line.** The current route and its reason.
 - **`/router`.** The current route, pins and context size.
 - **`/router stats`.** Decisions by tier over the last 7 days, the rescue rate per tier (how often you had to move a prompt up: the main quality number), how often the judge runs, risk-floor hits and their top patterns, a subagents line, and how often long sessions handed routine work to a subagent.
-- **`/route [days]`.** An estimate of the money routing saved: what your prompts and subagents cost as routed, against the same work all on Opus at high effort, split by model. Also `/router savings` and `router savings` in a shell. See [How the savings estimate works](#how-the-savings-estimate-works).
+- **`/route [days]`.** The money routing saved: the real tokens of your prompts and subagents priced at the model that answered, against the same tokens on Opus, split by model. Also `/router savings` and `router savings` in a shell. See [How the savings estimate works](#how-the-savings-estimate-works).
 
 `ROUTER_UI=off` hides the footer and the status line.
 
@@ -162,16 +162,18 @@ If you use a custom `CLAUDE_CONFIG_DIR`, set it for the CLI too, since each conf
 
 ## How the savings estimate works
 
-Claude Code doesn't give the mod your token counts, so `/route` is a model, not a bill. For each routed prompt and each subagent it prices the work twice: on the model that was picked, and as Opus at high effort. The price uses the context size the router logged (reread on each call at a cached rate), plus a fixed guess of fresh input and output tokens, with output scaled by effort. The default prices are in dollars per million tokens, `[input, output]`.
+When a turn finishes, the router saves the real token counts Claude Code reported for it (fresh input, cache reads, cache writes, output, and the model that answered) on that prompt's decision, or on the subagent's. `/route` prices those tokens at the model that answered, then prices the same tokens again as if Opus had answered, and shows the difference. It assumes Opus would have used the same number of tokens, which is slightly generous to routing on hard prompts and slightly harsh on easy ones.
+
+Prices are list prices the mod assumes, in dollars per million tokens as `[input, output]`. Check them against your own and edit `config.json` in the data folder:
 
 ```json
 "savings": {
   "prices": { "haiku": [1, 5], "sonnet": [3, 15], "opus": [5, 25] },
-  "callsPerPrompt": 4, "freshInputTokens": 6000, "outputTokens": 1200, "cacheReadRate": 0.1
+  "cacheReadRate": 0.1, "cacheWriteRate": 1.25
 }
 ```
 
-Put your own numbers in `config.json` in the data folder. Prompts the risk floor or the switch guard kept on Opus save nothing, and models that Claude named itself for a subagent aren't counted. On a subscription the figure is the usage you didn't spend, not money you were charged. Work the switch guard hands to a subagent isn't priced separately, so long-session savings are understated.
+Decisions logged before the mod kept token counts have none, so they are guessed from their context size plus a fixed amount of input and output (`callsPerPrompt`, `freshInputTokens`, `outputTokens`). `/route` says how many rows were measured and how many guessed, and the guesses are usually low for long agentic work. It's a figure from list prices, not a bill, and on a subscription it is the usage you did not spend. Prompts the risk floor or the switch guard kept on Opus save nothing, models that Claude named itself for a subagent aren't counted, and the cost of the main model's own steps on a long session isn't split from the work it handed to a subagent.
 
 ## Your data
 

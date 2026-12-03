@@ -37,6 +37,7 @@
     "callsPerPrompt": 4,
     "freshInputTokens": 6000,
     "outputTokens": 1200,
-    "cacheReadRate": 0.1
+    "cacheReadRate": 0.1,
+    "cacheWriteRate": 1.25
   }
 }

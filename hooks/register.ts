@@ -21,7 +21,7 @@ import { emptyPrompt, envOff, parseAgentFeedback, parseFeedback, parseOverride, 
 import { applyGuard, delegateNote, delegatedTier } from './lib/guard.ts'
 import { handoffNote, matchHandoff, type HandoffRule } from './lib/handoff.ts'
 import { judge, summarize } from './lib/judge.ts'
-import { savingsText } from './lib/savings.ts'
+import { addUsage, savingsText } from './lib/savings.ts'
 import { loadConfig, loadRules, loadExamples, saveRules, saveExamples, writeDecisions, readAllDecisions, pushRecent, rulesPath } from './lib/store.ts'
 import { agentRow, agentsBrief, agentsShort, decisionLine, footerLine, statsText, tierLabel, whyOf } from './lib/stats.ts'
 
@@ -230,6 +230,21 @@ async function record($: EngineInterface, r: Route, text: string, extra: Partial
     try { await pushRecent($, { ...d, tokens: toks }, S.cfg.recentKeep) } catch {}
   }
   return d
+}
+
+// keepUsage adds a finished turn's real token counts to the decision it ran: a subagent's to its own,
+// the main loop's to the latest prompt's. /route prices them. A failure here never touches the turn.
+async function keepUsage($: EngineInterface, agentId: string | undefined, u: Parameters<typeof addUsage>[1] | undefined): Promise<void> {
+  if (!u) return
+  try {
+    const id = agentId !== undefined
+      ? S.agentRuns.find((x) => x.id === agentId)?.decisionId
+      : [...S.decisions].reverse().find((d) => !d.agent && d.source !== 'feedback')?.id
+    const d = id ? S.decisions.find((x) => x.id === id) : undefined
+    if (!d) return
+    d.usage = addUsage(d.usage, u)
+    await writeDecisions($, S.sessionId, S.decisions)
+  } catch {}
 }
 
 // learn saves the example at once; when the prompt's text is at hand, Haiku writes its gist in the
@@ -513,6 +528,7 @@ export const register: Register = (on) => {
 
   on('turn.complete', async ($, e, next) => {
     const res = await next(e)
+    await keepUsage($, e.agentId, e.usage)
     if (e.agentId !== undefined) {
       const a = S.agentRuns.find((x) => x.id === e.agentId)
       if (a?.running) { a.running = false; await persist($) }
