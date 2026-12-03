@@ -59,6 +59,17 @@ test('stats count subagents apart from your prompts', async () => {
   expect(text).toMatch(/T0 haiku\/low\s+1\s+0\s/)
 })
 
+test('stats report delegation', async () => {
+  const base: Pick<Decision, 'session' | 'project' | 'prompt_hash' | 'prompt_len' | 'effort' | 'reason' | 'risk_matches' | 'context_tokens' | 'switched' | 'confidence'> =
+    { session: 's', project: 'p', prompt_hash: 'h', prompt_len: 1, effort: 'high', reason: '', risk_matches: [], context_tokens: 275000, switched: false, confidence: 'high' }
+  const ts = new Date().toISOString()
+  const text = statsText([
+    { ...base, id: 'm', ts, source: 'switch_guard', tier: 'T3', model: 'opus', delegate: 'T1' },
+    { ...base, id: 'a', ts, source: 'delegated', tier: 'T1', model: 'sonnet', agent: 'general-purpose', delegated: true },
+  ], 7, Date.now())
+  expect(text).toContain('delegation: on 1 long-context prompts the main model was asked to hand off routine steps · 1 subagents took them (1 below Opus)')
+})
+
 test('the one-line subagent list numbers from the newest', async () => {
   const v = (type: string, tier: 'T0' | 'T1' | 'T3', routed: 'T0' | 'T1' | 'T3', what: string) => ({ type, tier, routed, source: 'heuristic', reason: '', what })
   expect(agentsShort([v('general-purpose', 'T1', 'T3', 'Create infra/main.tf file'), v('Explore', 'T0', 'T0', '')]))

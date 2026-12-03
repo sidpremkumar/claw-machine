@@ -6,7 +6,7 @@ export type Effort = 'low' | 'medium' | 'high'
 export type Confidence = 'high' | 'low'
 export type Source =
   | 'heuristic' | 'judge' | 'pin' | 'session_pin' | 'risk_floor' | 'switch_guard'
-  | 'rule' | 'learned' | 'explore' | 'feedback'
+  | 'rule' | 'learned' | 'explore' | 'feedback' | 'delegated'
 
 export const TIERS: readonly Tier[] = ['T0', 'T1', 'T2', 'T3']
 
@@ -40,6 +40,7 @@ export interface Route {
   reason: string
   riskMatches: string[]
   confidence: Confidence
+  delegate?: Tier // the switch guard kept a pricier model; routine steps should go to a subagent on this tier
 }
 
 // One line of decisions/<session>.jsonl. Prompt text is never here unless logPromptText is on.
@@ -62,6 +63,8 @@ export interface Decision {
   agent?: string
   rescue_of?: string
   overspend_of?: string
+  delegate?: Tier // main prompt: the guard kept the model and suggested a subagent on this tier
+  delegated?: boolean // subagent: spawned during such a prompt, so it took routine work off the main model
   mid_run?: boolean // a subagent moved up while running (it touched a risky file or command)
   prompt_text?: string
 }
@@ -90,6 +93,7 @@ export interface Config {
   exploreAgentsOnHaiku: boolean
   routeSubagents: boolean
   escalateSubagents: boolean
+  delegateWhenGuarded: boolean
   logPromptText: boolean
   learnThreshold: number
   projectBiasMin: number
@@ -104,6 +108,7 @@ export const DEFAULT_CONFIG: Config = {
   exploreAgentsOnHaiku: true,
   routeSubagents: true,
   escalateSubagents: true,
+  delegateWhenGuarded: true,
   logPromptText: false,
   learnThreshold: 0.5,
   projectBiasMin: 3,

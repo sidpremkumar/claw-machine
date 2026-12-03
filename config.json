@@ -11,6 +11,7 @@
   "exploreAgentsOnHaiku": true,
   "routeSubagents": true,
   "escalateSubagents": true,
+  "delegateWhenGuarded": true,
   "logPromptText": false,
   "learnThreshold": 0.5,
   "projectBiasMin": 3,

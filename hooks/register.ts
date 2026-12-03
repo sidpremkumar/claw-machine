@@ -18,7 +18,7 @@ import { classify } from './lib/classify.ts'
 import { commandShape, compileRisk, riskMatches, type CompiledRisk } from './lib/risk.ts'
 import { bestSim, hashOf, matchRule, needsJudge, nearest, pickShots, projectBias, shotLine, suggestRule, tokens } from './lib/learn.ts'
 import { envOff, parseAgentFeedback, parseFeedback, parseOverride, tierAfter, type Feedback } from './lib/overrides.ts'
-import { applyGuard } from './lib/guard.ts'
+import { applyGuard, delegateNote, delegatedTier } from './lib/guard.ts'
 import { judge, summarize } from './lib/judge.ts'
 import { loadConfig, loadRules, loadExamples, saveRules, saveExamples, writeDecisions, readAllDecisions, pushRecent, rulesPath } from './lib/store.ts'
 import { agentRow, agentsBrief, agentsShort, decisionLine, footerLine, statsText, tierLabel, whyOf } from './lib/stats.ts'
@@ -171,11 +171,16 @@ async function decide($: EngineInterface, text: string, pinTier: Tier | null, ki
     else { tier = 'T3'; source = 'risk_floor'; reason = `risk floor: ${risk.slice(0, 3).join(', ')}` }
   }
 
+  let delegate: Tier | undefined
   if (kind === 'prompt') {
     const g = applyGuard({ current: S.current?.tier ?? null, proposed: tier, contextTokens: S.contextTokens, threshold: S.cfg.switchGuardTokens, riskFired: risk.length > 0, pinned: !!pinTier || !!S.sessionPin })
-    if (g.guarded) { tier = g.tier; source = 'switch_guard'; reason = g.reason }
+    if (g.guarded) {
+      tier = g.tier; source = 'switch_guard'; reason = g.reason
+      // Kept on a pricier model for routine work: ask for the hands-on steps in a cheap subagent.
+      if (g.blocked && S.cfg.delegateWhenGuarded && S.cfg.routeSubagents) { delegate = g.blocked; reason += `; asked it to hand routine steps to a ${cap(ROUTES[g.blocked].model)} subagent` }
+    }
   }
-  return { tier, model: ROUTES[tier].model, effort: ROUTES[tier].effort, source, reason, riskMatches: risk, confidence }
+  return { tier, model: ROUTES[tier].model, effort: ROUTES[tier].effort, source, reason, riskMatches: risk, confidence, ...(delegate ? { delegate } : {}) }
 }
 
 async function record($: EngineInterface, r: Route, text: string, extra: Partial<Decision> = {}): Promise<Decision> {
@@ -195,6 +200,7 @@ async function record($: EngineInterface, r: Route, text: string, extra: Partial
     context_tokens: S.contextTokens,
     switched: !extra.agent && !!S.current && S.current.model !== r.model,
     confidence: r.confidence,
+    ...(r.delegate ? { delegate: r.delegate } : {}),
     ...extra,
   }
   if (S.cfg.logPromptText) d.prompt_text = text
@@ -440,7 +446,11 @@ export const register: Register = (on) => {
     // Clients that draw only the streamed text (T3 Code) never show the drawn footer, so there the
     // model is asked to write it as the last line of its reply.
     const asText = S.uiOn && S.cfg.textFooterEntrypoints.includes(S.entrypoint) ? footerLine(`claude-${r.model}`, r, true) : null
-    const context = asText ? { context: [...(e.context ?? []), `Model router: end your final reply to this prompt with the line below, exactly as written, on its own line after a blank line, with nothing after it. Do not mention this note.\n${asText}`] } : {}
+    const notes = [
+      ...(r.delegate ? [delegateNote(r.delegate, S.contextTokens)] : []),
+      ...(asText ? [`Model router: end your final reply to this prompt with the line below, exactly as written, on its own line after a blank line, with nothing after it. Do not mention this note.\n${asText}`] : []),
+    ]
+    const context = notes.length ? { context: [...(e.context ?? []), ...notes] } : {}
     return next({ ...e, ...(text === e.text ? {} : { text }), ...context })
   }).catch(($, e, next) => next(e))
 
@@ -512,8 +522,13 @@ export const register: Register = (on) => {
     await load($)
     if (!S.on || !S.cfg.enabled || !S.cfg.routeSubagents || e.model || e.subagentType === 'fork') return next(e)
     await refresh($)
-    const r = await decide($, e.prompt, null, 'agent', e.subagentType)
-    const d = await record($, r, e.prompt, { agent: e.subagentType })
+    let r = await decide($, e.prompt, null, 'agent', e.subagentType)
+    // A subagent started during a prompt the guard kept on a pricier model takes routine work off it:
+    // a guess (heuristics, judge) is capped at the tier that prompt would have had.
+    const handoff = S.current?.delegate && S.cfg.delegateWhenGuarded ? S.current.delegate : null
+    const capped = handoff ? delegatedTier(r.tier, r.source, handoff) : null
+    if (capped) r = routeFor(capped, 'delegated', `routine work handed off from a long ${cap(S.current?.model ?? 'opus')} session`)
+    const d = await record($, r, e.prompt, { agent: e.subagentType, ...(handoff ? { delegated: true } : {}) })
     const toks = tokens(e.prompt)
     AGENT_TEXTS.set(d.id, { label: e.description, text: e.prompt })
     for (const k of [...AGENT_TEXTS.keys()].slice(0, Math.max(0, AGENT_TEXTS.size - 10))) AGENT_TEXTS.delete(k)

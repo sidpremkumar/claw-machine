@@ -48,6 +48,8 @@ Every prompt goes down a ladder. The first step that decides wins, and two safet
 5. **Risk floor.** Fixed patterns that force Opus: IAM and auth, secrets and `.env`, Terraform and other infrastructure code, `prod`, `rm -rf` and `--force`, migrations, compliance terms, network config. It checks your prompt and the files and commands touched this turn. It can only raise a tier, never lower it, and no model is involved. Your own pin wins over it.
 6. **Switch guard.** Changing models mid-conversation means the new model reads the whole context with no cache. Past 60k tokens, the router won't switch to a cheaper model, and won't move up just one tier. Effort-only changes (T1 ↔ T2) always go through.
 
+   When the guard keeps a pricier model for work it would have sent somewhere cheaper, the router asks the main model to **hand the hands-on steps to a subagent**. A subagent starts with an empty context, so its tool calls run on Sonnet or Haiku with a small context, instead of rereading the whole long conversation on Opus at every step. The main model writes a self-contained brief and answers from the subagent's report. It keeps the work itself when the request is a single tool call, or when the work depends on details from the conversation that can't go in a brief. Subagents started during that prompt are routed as usual, except that a heuristic or judge guess is capped at the tier the prompt would have had; your rules, your corrections and the risk floor still decide when they apply. The footer says so (`switch guard: no downgrade at 275k context; asked it to hand routine steps to a Sonnet subagent · subagents: general-purpose Sonnet`). Turn it off with `delegateWhenGuarded: false`.
+
 The chosen model and effort are set on every request Claude makes, so the model can change from one prompt to the next.
 
 ## Teaching it
@@ -85,7 +87,7 @@ Each subagent gets its own model, chosen from the task Claude writes for it, thr
 - **Footer.** Each answer ends with a dim line naming the model that answered and why, plus the turn's subagents: `↳ T1 · Sonnet · medium · heuristic: edit words · subagents: Explore Haiku ×2`. A `↑` marks a subagent that moved up mid-run. Apps that only show the streamed text (T3 Code) can't draw it, so there the model is asked to write the line itself (configurable with `textFooterEntrypoints`).
 - **Status line.** The current route and its reason.
 - **`/router`.** The current route, pins and context size.
-- **`/router stats`.** Decisions by tier over the last 7 days, the rescue rate per tier (how often you had to move a prompt up: the main quality number), how often the judge runs, risk-floor hits and their top patterns, and a subagents line.
+- **`/router stats`.** Decisions by tier over the last 7 days, the rescue rate per tier (how often you had to move a prompt up: the main quality number), how often the judge runs, risk-floor hits and their top patterns, a subagents line, and how often long sessions handed routine work to a subagent.
 
 `ROUTER_UI=off` hides the footer and the status line.
 
@@ -155,6 +157,7 @@ Prompt text is never written to disk unless you set `logPromptText`. The router 
 | `exploreAgentsOnHaiku` | `true` | start Explore agents on Haiku |
 | `routeSubagents` | `true` | route subagents at all |
 | `escalateSubagents` | `true` | move a subagent to Opus when it touches something risky |
+| `delegateWhenGuarded` | `true` | when the switch guard keeps a pricier model, ask it to hand routine steps to a cheap subagent |
 | `learnThreshold` | `0.5` | how many content words a prompt must share with a correction to reuse it |
 | `projectBiasMin` | `3` | net corrections in one direction before a project's bias kicks in |
 | `logPromptText` | `false` | also log prompt text in the decision files |
