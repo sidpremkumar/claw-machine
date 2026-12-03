@@ -82,3 +82,14 @@ export function parseFeedback(words: string): Feedback | null {
 }
 
 export const envOff = (v: string | undefined): boolean => /^(off|0|false|no)$/i.test((v ?? '').trim())
+
+// emptyPrompt: what to do with a prompt that has no text (after a pin prefix is stripped).
+//   'drop'  a pin with nothing after it and nothing attached: say so instead of sending
+//   'pass'  nothing typed and nothing attached: not the router's to judge
+//   'keep'  only images or files: they continue the conversation, so the last route stands
+//   null    there is text, or a pin decides: route as usual
+export function emptyPrompt(text: string, attachments: number, pinned: boolean): 'drop' | 'pass' | 'keep' | null {
+  if (text.trim()) return null
+  if (attachments > 0) return pinned ? null : 'keep'
+  return pinned ? 'drop' : 'pass'
+}

@@ -17,7 +17,7 @@ import { DEFAULT_CONFIG, ROUTES, cap, familyOf, parseTier, tierAt, tierIndex, ti
 import { classify } from './lib/classify.ts'
 import { commandShape, compileRisk, riskMatches, type CompiledRisk } from './lib/risk.ts'
 import { bestSim, hashOf, matchRule, needsJudge, nearest, pickShots, projectBias, shotLine, suggestRule, tokens } from './lib/learn.ts'
-import { envOff, parseAgentFeedback, parseFeedback, parseOverride, tierAfter, type Feedback } from './lib/overrides.ts'
+import { emptyPrompt, envOff, parseAgentFeedback, parseFeedback, parseOverride, tierAfter, type Feedback } from './lib/overrides.ts'
 import { applyGuard, delegateNote, delegatedTier } from './lib/guard.ts'
 import { handoffNote, matchHandoff, type HandoffRule } from './lib/handoff.ts'
 import { judge, summarize } from './lib/judge.ts'
@@ -218,7 +218,8 @@ async function record($: EngineInterface, r: Route, text: string, extra: Partial
   if (S.cfg.logPromptText) d.prompt_text = text
   S.decisions.push(d)
   try { await writeDecisions($, S.sessionId, S.decisions) } catch {}
-  if (!extra.agent && r.source !== 'feedback') {
+  // A prompt with no text (images only) is not one feedback can teach from: !up targets the one before.
+  if (!extra.agent && r.source !== 'feedback' && text.trim()) {
     const toks = tokens(text)
     S.recent.push({ decision: d, tokens: toks, promptNo: S.promptNo })
     TEXTS.set(d.id, text)
@@ -434,12 +435,15 @@ export const register: Register = (on) => {
     let text = e.text
     let pinTier: Tier | null = null
     if (ov?.kind === 'pin') { pinTier = ov.tier; text = ov.text }
-    if (!text.trim()) return { drop: 'router: nothing to send after the prefix' }
+    const empty = emptyPrompt(text, e.attachments?.length ?? 0, !!pinTier)
+    if (empty === 'drop') return { drop: 'router: nothing to send after the prefix' }
+    if (empty === 'pass') return next(e)
     await refresh($)
     S.promptNo++
 
     let r: Route
     if (S.nextTier && !pinTier) { r = routeFor(S.nextTier, 'feedback', 'carrying your last correction'); S.nextTier = null }
+    else if (empty === 'keep') r = routeFor(S.current?.tier ?? 'T1', 'heuristic', S.current ? 'image only: kept the last route' : 'image only')
     else r = await decide($, text, pinTier, 'prompt')
 
     const extra: Partial<Decision> = {}
@@ -450,7 +454,7 @@ export const register: Register = (on) => {
         extra.rescue_of = prev.decision.id
         await learn($, { ts: new Date().toISOString(), project: S.project, tokens: prev.tokens, tier: pinTier, from: prev.decision.tier, hash: prev.decision.prompt_hash, via: 'rescue' }, TEXTS.get(prev.decision.id))
       }
-      await learn($, { ts: new Date().toISOString(), project: S.project, tokens: tokens(text), tier: pinTier, hash: hashOf(text), via: 'pin' }, text)
+      if (text.trim()) await learn($, { ts: new Date().toISOString(), project: S.project, tokens: tokens(text), tier: pinTier, hash: hashOf(text), via: 'pin' }, text)
     }
     await record($, r, text, extra)
     S.current = r

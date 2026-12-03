@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { parseAgentFeedback, parseFeedback, parseOverride, tierAfter } from '../hooks/lib/overrides.ts'
+import { emptyPrompt, parseAgentFeedback, parseFeedback, parseOverride, tierAfter } from '../hooks/lib/overrides.ts'
 
 test('prefix pins strip the prefix', async () => {
   expect(parseOverride('!opus design the cache layer')).toEqual({ kind: 'pin', tier: 'T3', text: 'design the cache layer' })
@@ -50,4 +50,13 @@ test('tierAfter moves, sets or keeps', async () => {
   expect(tierAfter('T0', { dir: 'down' })).toBe('T0')
   expect(tierAfter('T1', { dir: 'set', tier: 'T3' })).toBe('T3')
   expect(tierAfter('T2', { dir: 'good' })).toBe('T2')
+})
+
+test('a prompt with only an image is sent on the last route, never dropped', async () => {
+  expect(emptyPrompt('', 1, false)).toBe('keep')
+  expect(emptyPrompt('  ', 2, false)).toBe('keep')
+  expect(emptyPrompt('', 1, true)).toBe(null)
+  expect(emptyPrompt('', 0, true)).toBe('drop')
+  expect(emptyPrompt('', 0, false)).toBe('pass')
+  expect(emptyPrompt('look at this', 1, false)).toBe(null)
 })
