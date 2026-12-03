@@ -232,17 +232,24 @@ async function record($: EngineInterface, r: Route, text: string, extra: Partial
   return d
 }
 
+// Tool calls and failures counted while a turn runs, folded into its decision when the turn completes.
+const TALLY = new Map<string, { calls: number; fails: number }>()
+
 // keepUsage adds a finished turn's real token counts to the decision it ran: a subagent's to its own,
 // the main loop's to the latest prompt's. /route prices them. A failure here never touches the turn.
-async function keepUsage($: EngineInterface, agentId: string | undefined, u: Parameters<typeof addUsage>[1] | undefined): Promise<void> {
-  if (!u) return
+async function keepUsage($: EngineInterface, agentId: string | undefined, u: Parameters<typeof addUsage>[1] | undefined, aborted = false): Promise<void> {
   try {
     const id = agentId !== undefined
       ? S.agentRuns.find((x) => x.id === agentId)?.decisionId
       : [...S.decisions].reverse().find((d) => !d.agent && d.source !== 'feedback')?.id
     const d = id ? S.decisions.find((x) => x.id === id) : undefined
     if (!d) return
-    d.usage = addUsage(d.usage, u)
+    if (u) d.usage = addUsage(d.usage, u)
+    const t = TALLY.get(d.id)
+    d.calls = (d.calls ?? 0) + (t?.calls ?? 0)
+    d.fails = (d.fails ?? 0) + (t?.fails ?? 0)
+    TALLY.delete(d.id)
+    if (aborted) d.aborted = true
     await writeDecisions($, S.sessionId, S.decisions)
   } catch {}
 }
@@ -528,7 +535,7 @@ export const register: Register = (on) => {
 
   on('turn.complete', async ($, e, next) => {
     const res = await next(e)
-    await keepUsage($, e.agentId, e.usage)
+    await keepUsage($, e.agentId, e.usage, e.isAborted)
     if (e.agentId !== undefined) {
       const a = S.agentRuns.find((x) => x.id === e.agentId)
       if (a?.running) { a.running = false; await persist($) }
@@ -601,7 +608,21 @@ export const register: Register = (on) => {
     } else {
       await escalateAgent($, input.agentId, input.tool, input.file_path, input.command)
     }
-    return next(e)
+    const res = await next(e)
+    try {
+      const id = input.agentId !== undefined
+        ? S.agentRuns.find((x) => x.id === input.agentId)?.decisionId
+        : [...S.decisions].reverse().find((d) => !d.agent && d.source !== 'feedback')?.id
+      if (id) {
+        const r = res as { isError?: boolean; result?: { exitCode?: number | null } }
+        const code = r.result && typeof r.result === 'object' ? r.result.exitCode : undefined
+        const t = TALLY.get(id) ?? { calls: 0, fails: 0 }
+        t.calls++
+        if (r.isError === true || (typeof code === 'number' && code !== 0)) t.fails++
+        TALLY.set(id, t)
+      }
+    } catch {}
+    return res
   }).catch(($, e, next) => next(e))
 
   on('command.run', { command: 'route' }, async ($, e) => ({ text: await routerCommand($, `savings ${e.args ?? ''}`) }))

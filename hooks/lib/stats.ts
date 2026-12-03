@@ -1,6 +1,7 @@
 // /router stats: decision counts by tier, rescue rate per tier, judge call rate. Pure: no `$`.
 import type { Decision, Tier } from './types.ts'
 import { ROUTES, TIERS, cap } from './types.ts'
+import { qualityText } from './quality.ts'
 
 const pct = (n: number, d: number): string => (d ? `${Math.round((100 * n) / d)}%` : '-')
 const pad = (s: string | number, w: number): string => String(s).padEnd(w)
@@ -49,6 +50,8 @@ export function statsText(all: readonly Decision[], days: number, nowMs: number)
     lines.push(`delegation: on ${asked} prompts the main model was asked to hand work to a subagent · ${took.length} subagents took it (${cheap} below Opus)`)
   }
   if (topRisk.size) lines.push(`top risk patterns: ${[...topRisk.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => `${k} ×${v}`).join(', ')}`)
+  const quality = qualityText(all, days, nowMs)
+  if (quality) lines.push('', quality)
   return lines.join('\n')
 }
 

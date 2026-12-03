@@ -115,7 +115,7 @@ Each subagent gets its own model, chosen from the task Claude writes for it, thr
 - **Footer.** Each answer ends with a dim line naming the model that answered and why, plus the turn's subagents: `↳ T1 · Sonnet · medium · heuristic: edit words · subagents: Explore Haiku ×2`. A `↑` marks a subagent that moved up mid-run. Apps that only show the streamed text (T3 Code) can't draw it, so there the model is asked to write the line itself (configurable with `textFooterEntrypoints`).
 - **Status line.** The current route and its reason.
 - **`/router`.** The current route, pins and context size.
-- **`/router stats`.** Decisions by tier over the last 7 days, the rescue rate per tier (how often you had to move a prompt up: the main quality number), how often the judge runs, risk-floor hits and their top patterns, a subagents line, and how often long sessions handed routine work to a subagent.
+- **`/router stats`.** Decisions by tier over the last 7 days, the rescue rate per tier (how often you had to move a prompt up: the main quality number), how often the judge runs, risk-floor hits and their top patterns, a subagents line, how often long sessions handed routine work to a subagent, and a [quality table](#did-routing-hurt-quality).
 - **`/route [days]`.** The money routing saved: the real tokens of your prompts and subagents priced at the model that answered, against the same tokens on Opus, split by model. Also `/router savings` and `router savings` in a shell. See [How the savings estimate works](#how-the-savings-estimate-works).
 
 `ROUTER_UI=off` hides the footer and the status line.
@@ -159,6 +159,17 @@ router stats 14
 ```
 
 If you use a custom `CLAUDE_CONFIG_DIR`, set it for the CLI too, since each config directory learns separately.
+
+## Did routing hurt quality?
+
+`/router stats` ends with a table per tier of what a worse answer tends to cause, with no extra model calls:
+
+- **moved up:** the share of that tier's prompts you corrected upward (`!up`, `!wrong`, or a higher pin).
+- **asked twice:** the same prompt sent again, in the same words, within 15 minutes.
+- **interrupted:** turns you stopped.
+- **failed cmds per prompt:** tool calls that errored, or commands that exited non-zero, per prompt.
+
+Once a cheaper tier has 10 prompts in the window, a line under the table says whether it looks worse than Opus: it is moved up 15% of the time or more, asked twice 15% or more, or fails at least 0.5 more commands per prompt than Opus. Otherwise it says no cheaper tier looks worse. Opus gets the hardest prompts, so matching it is a good sign. Failed commands are a rough signal, since a test that fails on purpose counts too. Prompts logged before this existed have no command counts and are left out of that column.
 
 ## How the savings estimate works
 
@@ -227,7 +238,7 @@ To run every session from your working copy, add it to `CLAUDE_CODE_PLUGIN_DIRS`
 | Path | |
 | ---- | --- |
 | `hooks/register.ts` | wiring: the hooks, `/router`, state |
-| `hooks/lib/` | pure logic: `classify`, `risk`, `learn`, `judge`, `guard`, `overrides`, `stats`, `savings`, `store` |
+| `hooks/lib/` | pure logic: `classify`, `risk`, `learn`, `judge`, `guard`, `overrides`, `stats`, `quality`, `savings`, `store` |
 | `bin/router.ts` | the terminal CLI |
 | `config.json`, `risk-rules.json` | shipped defaults, copied into your data folder on first run |
 | `tests/` | unit tests |

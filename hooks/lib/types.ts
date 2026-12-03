@@ -69,6 +69,9 @@ export interface Decision {
   delegated?: boolean // subagent: spawned during such a prompt, so it took routine work off the main model
   mid_run?: boolean // a subagent moved up while running (it touched a risky file or command)
   usage?: Usage // the real tokens its turn used, added when the turn completed
+  calls?: number // tool calls its turn made, added when the turn completed
+  fails?: number // …that errored, or ran a command that exited non-zero
+  aborted?: boolean // you interrupted it
   prompt_text?: string
 }
 
