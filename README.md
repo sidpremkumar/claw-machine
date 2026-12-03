@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/logo.png" alt="claw-machine mascot: a cute fox-cat in a headset and hoodie, paw on a little router whose three cables run to a small, a medium and a big chip" width="260"></p>
+<p align="center"><img src="docs/logo.png" alt="claw-machine mascot: a cute fox-cat in a headset and hoodie at a claw machine, the claw hovering over a small, a medium and a big robot" width="260"></p>
 
 <h1 align="center">claw-machine</h1>
 
