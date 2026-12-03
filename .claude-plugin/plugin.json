@@ -1,0 +1,11 @@
+{
+  "name": "model-router",
+  "version": "0.1.0",
+  "description": "Routes each prompt and subagent to Haiku, Sonnet or Opus with an effort level; a risk floor forces Opus on infra, auth, secrets and prod work; !up / !down / /router feedback teaches it. No key, no server.",
+  "author": {
+    "name": "sidpremkumar"
+  },
+  "homepage": "https://github.com/sidpremkumar/model-router",
+  "repository": "https://github.com/sidpremkumar/model-router",
+  "license": "MIT"
+}

@@ -1,0 +1,189 @@
+# model-router
+
+**Stop running Opus for everything.** model-router is a Claude Code mod that picks Haiku, Sonnet or Opus, and an effort level, for every prompt and every subagent. It sends quick questions to Haiku, everyday edits to Sonnet, and hard, risky or architectural work to Opus. When it gets one wrong, you tell it in two keystrokes (`!up`) and it learns.
+
+It runs inside Claude Code on your existing login: no proxy, no API key, no server. Everything it learns is a plain file on your machine that you can read and edit.
+
+![How model-router picks a model for each prompt](docs/how-it-works.png)
+
+<sub>The diagram's source is [`docs/how-it-works.excalidraw`](docs/how-it-works.excalidraw). Open it at [excalidraw.com](https://excalidraw.com) to edit it.</sub>
+
+## Install
+
+You need Claude Code 2.1.332 or later (the version it is tested on). At the prompt of a terminal session:
+
+```
+/plugin install model-router --marketplace sidpremkumar/model-router
+```
+
+Answer `y` to add the marketplace, then pick a scope (user scope routes every session). The mod is active right away.
+
+From a shell:
+
+```bash
+claude plugin install model-router --marketplace sidpremkumar/model-router
+```
+
+In the Claude desktop app, where `/plugin` doesn't run: click **+** next to the prompt box, then **Plugins** → **Add marketplace** with `sidpremkumar/model-router`, then **Add plugin**.
+
+To turn it off for one session, type `/router off`. To turn it off everywhere, set `ROUTER=off` in your environment.
+
+## The tiers
+
+| Tier | Model | Effort | For |
+| ---- | ----- | ------ | --- |
+| T0 | Haiku | low | questions, lookups, explanations, one-line changes |
+| T1 | Sonnet | medium | everyday edits: fix, add, rename, write a test |
+| T2 | Sonnet | high | multi-file work, debugging, investigation, a pasted stack trace |
+| T3 | Opus | high | design and architecture, anything the risk floor flags |
+
+## How it picks
+
+Every prompt goes down a ladder. The first step that decides wins, and two safety steps can still change the answer at the end.
+
+1. **Overrides.** `!opus <prompt>` (or `!haiku`, `!sonnet`) pins one prompt. `!pin sonnet` pins the session, and so does choosing a model with `/model`. `!unpin` resumes routing.
+2. **Your keyword rules.** Regexes in `rules.json` that send matching prompts to a tier, such as `\b(terraform|helm)\b` → T3.
+3. **Your past corrections.** If a prompt shares at least half its content words with one you corrected, it gets the tier you chose.
+4. **Heuristics, then the Haiku judge.** A fast classifier scores the prompt's shape (a question, an edit, wide scope, design talk, its length, a pasted stack trace). When it isn't sure, or a past correction comes close, a quick Haiku call decides. The judge sees short summaries of your closest corrections as examples, so a prompt asking for the same kind of work in different words still gets the tier you chose. If Haiku takes longer than 3 seconds, the heuristics' answer stands.
+5. **Risk floor.** Fixed patterns that force Opus: IAM and auth, secrets and `.env`, Terraform and other infrastructure code, `prod`, `rm -rf` and `--force`, migrations, compliance terms, network config. It checks your prompt and the files and commands touched this turn. It can only raise a tier, never lower it, and no model is involved. Your own pin wins over it.
+6. **Switch guard.** Changing models mid-conversation means the new model reads the whole context with no cache. Past 60k tokens, the router won't switch to a cheaper model, and won't move up just one tier. Effort-only changes (T1 ↔ T2) always go through.
+
+The chosen model and effort are set on every request Claude makes, so the model can change from one prompt to the next.
+
+## Teaching it
+
+When a prompt ran on the wrong model, say so as your next message. Nothing is sent to Claude:
+
+| Type | Means |
+| ---- | ----- |
+| `!up` / `!down` | the last prompt should have run one tier higher / lower |
+| `!up opus`, `!down haiku`, `!wrong T2` | it should have run on that model or tier |
+| `!good` | the route was right (reinforces it) |
+| `!opus <prompt>` | pin one prompt; a pin above a recent routed prompt counts as a correction of that prompt |
+| `!agents` | list this session's subagents, newest first |
+| `!agent opus`, `!agent 2 down` | correct the latest subagent, or the second newest |
+
+A correction takes effect at once:
+
+1. The prompt's content words (never its text) are saved with the right tier in `examples.jsonl`. Prompts worded like it route there from now on, in every project.
+2. Your next prompt runs on the model you asked for, so "try again" works.
+3. Haiku writes a short summary of the task in the background, with no file names, identifiers or values. The judge uses it to recognise the same kind of work in different words.
+4. If the prompt has two distinctive words, the router suggests a rule you can accept with one command.
+5. After three corrections in the same direction in one project within 30 days, that project's unclear prompts start one tier higher (or lower).
+
+## Subagents
+
+Each subagent gets its own model, chosen from the task Claude writes for it, through the same ladder (your pins and the switch guard don't apply, since a subagent starts with a fresh context).
+
+- **Explore agents** run on Haiku unless one of your rules or corrections says otherwise, or their task names something risky.
+- **Mid-run moves.** A subagent below Opus that edits a risky file or runs a risky command moves to Opus for the rest of its run, with a toast. Reads don't count, and the read-only Explore and Plan agents never move.
+- **Left alone:** forks (they keep the session's model) and agents whose definition names a model.
+- **Corrections** (`!agent opus`) teach the router about subagent tasks. A subagent that is still running switches from its next step. Your own prompts only learn from corrections to your prompts, since Claude words subagent tasks differently from how you write.
+
+## Seeing what it did
+
+- **Footer.** Each answer ends with a dim line naming the model that answered and why, plus the turn's subagents: `↳ T1 · Sonnet · medium · heuristic: edit words · subagents: Explore Haiku ×2`. A `↑` marks a subagent that moved up mid-run. Apps that only show the streamed text (T3 Code) can't draw it, so there the model is asked to write the line itself (configurable with `textFooterEntrypoints`).
+- **Status line.** The current route and its reason.
+- **`/router`.** The current route, pins and context size.
+- **`/router stats`.** Decisions by tier over the last 7 days, the rescue rate per tier (how often you had to move a prompt up: the main quality number), how often the judge runs, risk-floor hits and their top patterns, and a subagents line.
+
+`ROUTER_UI=off` hides the footer and the status line.
+
+## Commands
+
+| `/router …` | |
+| --- | --- |
+| *(nothing)* | current route and why |
+| `stats [days]` | decisions, rescue rate per tier, judge rate |
+| `up` · `down` · `good` · `wrong <model>` | the same as `!up` and the rest |
+| `agents` · `agent [n] <model\|up\|down\|good>` | list or correct subagents |
+| `rule <tier> <regex>` | always route matching prompts to that tier |
+| `rules` | list rules and the risk patterns, and where to edit them |
+| `pin <model>` · `unpin` | pin the session / resume routing |
+| `last [n]` | this session's recent decisions |
+| `on` · `off` | toggle for this session |
+| `reload` | re-read config, rules and examples |
+
+`/effort <level>` pins the effort for the session.
+
+### From a terminal
+
+The `router` CLI reads and writes the same files, so you can correct the last prompt without leaving your shell. It runs on `bun` if installed, otherwise Node 22+.
+
+```bash
+git clone https://github.com/sidpremkumar/model-router
+ln -s "$PWD/model-router/bin/router" ~/.local/bin/router
+```
+
+```bash
+router                    # what it knows, and the last route
+router up                 # the last prompt should have been higher
+router wrong opus
+router agents             # recent subagents
+router agent 2 sonnet
+router try "fix the flaky terraform plan"   # dry run: what it would pick and why
+router rule T3 '\b(terraform|helm)\b'
+router stats 14
+```
+
+If you use a custom `CLAUDE_CONFIG_DIR`, set it for the CLI too, since each config directory learns separately.
+
+## Your data
+
+Everything lives in plain files under `~/.claude/plugins/data/model-router/` (or under your `CLAUDE_CONFIG_DIR`). The mod re-reads rules and examples before every prompt, so edits take effect immediately.
+
+| File | What |
+| ---- | ---- |
+| `config.json` | settings (below) |
+| `rules.json` | `keywords`: your regex → tier rules, checked first. `risk`: the risk-floor patterns by category. Prune false positives here. |
+| `examples.jsonl` | your corrections: content words, tier, and a short task summary. Never the prompt text. |
+| `recent.json`, `recent-agents.json` | the last 20 routed prompts and subagents with their content words, so the CLI can correct them |
+| `decisions/<session>.jsonl` | one line per decision: tier, model, effort, source, reason, risk matches, context size, rescue markers |
+
+Prompt text is never written to disk unless you set `logPromptText`. The router has no network code of its own: its only model calls (the judge and the summaries) go through Claude Code, and it writes nothing outside its data folder.
+
+### Settings
+
+| Key | Default | |
+| --- | ------- | --- |
+| `enabled` | `true` | master switch (`ROUTER=off` also disables it) |
+| `switchGuardTokens` | `60000` | context size above which the switch guard applies |
+| `judge.enabled` | `true` | use the Haiku judge |
+| `judge.timeoutMs` | `3000` | give up on the judge after this long |
+| `judge.maxShots` | `8` | how many of your corrections the judge sees |
+| `judge.reviewCheapAfterRescue` | `true` | after you move a prompt up in a project, have the judge check every prompt there that would go to Haiku or Sonnet medium |
+| `exploreAgentsOnHaiku` | `true` | start Explore agents on Haiku |
+| `routeSubagents` | `true` | route subagents at all |
+| `escalateSubagents` | `true` | move a subagent to Opus when it touches something risky |
+| `learnThreshold` | `0.5` | how many content words a prompt must share with a correction to reuse it |
+| `projectBiasMin` | `3` | net corrections in one direction before a project's bias kicks in |
+| `logPromptText` | `false` | also log prompt text in the decision files |
+| `textFooterEntrypoints` | `["t3-code"]` | apps where the model writes the footer itself |
+
+## Is it working?
+
+Use it for a week or two, then run `/router stats`. Aim for a rescue rate under 10% on T0 and T1, and the judge on under about 30% of prompts (above that, the heuristics need more signals). Check the top risk patterns for false positives, and prune them in `rules.json`.
+
+## Development
+
+```bash
+git clone https://github.com/sidpremkumar/model-router && cd model-router
+claude --plugin-dir .          # run a session with your working copy
+claude plugin test .           # unit tests
+claude plugin validate .       # what the engine will load and refuse
+```
+
+To run every session from your working copy, add it to `CLAUDE_CODE_PLUGIN_DIRS` in the `env` block of `~/.claude/settings.json`, with `CLAUDE_CODE_PLUGIN_DIR_WATCH=1` so edits reload.
+
+| Path | |
+| ---- | --- |
+| `hooks/register.ts` | wiring: the hooks, `/router`, state |
+| `hooks/lib/` | pure logic: `classify`, `risk`, `learn`, `judge`, `guard`, `overrides`, `stats`, `store` |
+| `bin/router.ts` | the terminal CLI |
+| `config.json`, `risk-rules.json` | shipped defaults, copied into your data folder on first run |
+| `tests/` | unit tests |
+| `docs/` | the diagram |
+
+## License
+
+MIT

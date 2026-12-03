@@ -1,0 +1,11 @@
+#!/bin/sh
+# model-router CLI: the same files the mod reads, from any terminal.
+# Link it onto your PATH:  ln -s "$PWD/bin/router" ~/.local/bin/router
+SELF="$0"
+while [ -L "$SELF" ]; do
+  LINK="$(readlink "$SELF")"
+  case "$LINK" in /*) SELF="$LINK" ;; *) SELF="$(dirname "$SELF")/$LINK" ;; esac
+done
+DIR="$(cd "$(dirname "$SELF")" && pwd)"
+if command -v bun >/dev/null 2>&1; then exec bun "$DIR/router.ts" "$@"; fi
+exec node --experimental-strip-types --no-warnings "$DIR/router.ts" "$@"

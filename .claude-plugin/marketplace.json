@@ -1,0 +1,13 @@
+{
+  "name": "model-router",
+  "description": "model-router: picks Haiku, Sonnet or Opus for every Claude Code prompt and subagent, and learns from your corrections.",
+  "owner": {
+    "name": "sidpremkumar"
+  },
+  "plugins": [
+    {
+      "name": "model-router",
+      "source": "./"
+    }
+  ]
+}

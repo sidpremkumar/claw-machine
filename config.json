@@ -1,0 +1,21 @@
+{
+  "enabled": true,
+  "switchGuardTokens": 60000,
+  "judge": {
+    "enabled": true,
+    "timeoutMs": 3000,
+    "model": "haiku",
+    "maxShots": 8,
+    "reviewCheapAfterRescue": true
+  },
+  "exploreAgentsOnHaiku": true,
+  "routeSubagents": true,
+  "escalateSubagents": true,
+  "logPromptText": false,
+  "learnThreshold": 0.5,
+  "projectBiasMin": 3,
+  "recentKeep": 20,
+  "textFooterEntrypoints": [
+    "t3-code"
+  ]
+}

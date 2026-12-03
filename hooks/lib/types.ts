@@ -1,0 +1,112 @@
+// Shared types and the tier table. Pure: no `$`, no I/O.
+
+export type Tier = 'T0' | 'T1' | 'T2' | 'T3'
+export type Family = 'haiku' | 'sonnet' | 'opus'
+export type Effort = 'low' | 'medium' | 'high'
+export type Confidence = 'high' | 'low'
+export type Source =
+  | 'heuristic' | 'judge' | 'pin' | 'session_pin' | 'risk_floor' | 'switch_guard'
+  | 'rule' | 'learned' | 'explore' | 'feedback'
+
+export const TIERS: readonly Tier[] = ['T0', 'T1', 'T2', 'T3']
+
+export const ROUTES: Record<Tier, { model: Family; effort: Effort }> = {
+  T0: { model: 'haiku', effort: 'low' },
+  T1: { model: 'sonnet', effort: 'medium' },
+  T2: { model: 'sonnet', effort: 'high' },
+  T3: { model: 'opus', effort: 'high' },
+}
+
+export const tierIndex = (t: Tier): number => TIERS.indexOf(t)
+export const tierAt = (i: number): Tier => TIERS[Math.max(0, Math.min(TIERS.length - 1, i))] as Tier
+export const familyOf = (model: string): Family | null =>
+  /haiku/i.test(model) ? 'haiku' : /sonnet/i.test(model) ? 'sonnet' : /opus/i.test(model) ? 'opus' : null
+export const tierOfFamily = (f: Family): Tier => (f === 'haiku' ? 'T0' : f === 'sonnet' ? 'T1' : 'T3')
+export const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
+
+// parseTier reads "T2", "t2", "opus", "Sonnet", "haiku".
+export function parseTier(word: string | undefined): Tier | null {
+  const s = (word ?? '').trim().toLowerCase()
+  if (/^t[0-3]$/.test(s)) return s.toUpperCase() as Tier
+  const f = familyOf(s)
+  return f ? tierOfFamily(f) : null
+}
+
+export interface Route {
+  tier: Tier
+  model: Family
+  effort: Effort
+  source: Source
+  reason: string
+  riskMatches: string[]
+  confidence: Confidence
+}
+
+// One line of decisions/<session>.jsonl. Prompt text is never here unless logPromptText is on.
+export interface Decision {
+  id: string
+  ts: string
+  session: string
+  project: string
+  prompt_hash: string
+  prompt_len: number
+  source: Source
+  tier: Tier
+  model: Family
+  effort: Effort
+  reason: string
+  risk_matches: string[]
+  context_tokens: number
+  switched: boolean
+  confidence: Confidence
+  agent?: string
+  rescue_of?: string
+  overspend_of?: string
+  mid_run?: boolean // a subagent moved up while running (it touched a risky file or command)
+  prompt_text?: string
+}
+
+// A labeled prompt the router learns from: the person said what tier it should have been.
+export interface Example {
+  ts: string
+  project: string
+  tokens: string[]
+  tier: Tier
+  from?: Tier
+  hash: string
+  via: 'pin' | 'feedback' | 'cli' | 'rescue'
+  summary?: string // a Haiku-written gist of the task (no names, paths or values), shown to the judge
+  agent?: string // set when the corrected text was a subagent's task (Explore, general-purpose, …)
+}
+
+export interface Rule { match: string; tier: Tier; note?: string }
+export interface RiskRule { category: string; patterns: string[] }
+export interface Rules { keywords: Rule[]; risk: RiskRule[] }
+
+export interface Config {
+  enabled: boolean
+  switchGuardTokens: number
+  judge: { enabled: boolean; timeoutMs: number; model: string; maxShots: number; reviewCheapAfterRescue: boolean }
+  exploreAgentsOnHaiku: boolean
+  routeSubagents: boolean
+  escalateSubagents: boolean
+  logPromptText: boolean
+  learnThreshold: number
+  projectBiasMin: number
+  recentKeep: number
+  textFooterEntrypoints: string[]
+}
+
+export const DEFAULT_CONFIG: Config = {
+  enabled: true,
+  switchGuardTokens: 60000,
+  judge: { enabled: true, timeoutMs: 3000, model: 'haiku', maxShots: 8, reviewCheapAfterRescue: true },
+  exploreAgentsOnHaiku: true,
+  routeSubagents: true,
+  escalateSubagents: true,
+  logPromptText: false,
+  learnThreshold: 0.5,
+  projectBiasMin: 3,
+  recentKeep: 20,
+  textFooterEntrypoints: ['t3-code'],
+}

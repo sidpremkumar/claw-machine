@@ -1,0 +1,11 @@
+{
+  "risk": [
+    { "category": "iam", "patterns": ["iam", "policy", "role", "oidc", "sso", "jwt", "auth", "rbac", "serviceaccount"] },
+    { "category": "secrets", "patterns": ["secret", "credential", "kms", "vault", ".env", "token", "private key"] },
+    { "category": "iac", "patterns": ["terraform", "pulumi", "*.tf", "cloudformation", "helm", "kustomization"] },
+    { "category": "prod", "patterns": ["prod", "production", "drop table", "delete", "destroy", "rm -rf", "force push", "--force"] },
+    { "category": "data", "patterns": ["migration", "schema", "backfill", "alembic", "prisma migrate"] },
+    { "category": "compliance", "patterns": ["cmmc", "hipaa", "phi", "soc 2", "audit log", "encryption"] },
+    { "category": "network", "patterns": ["security group", "vpc", "firewall", "ingress", "networkpolicy", "route 53"] }
+  ]
+}
