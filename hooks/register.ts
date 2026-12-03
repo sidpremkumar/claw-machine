@@ -1,4 +1,4 @@
-// Model router: picks Haiku / Sonnet / Opus and an effort per prompt and per subagent.
+// claw-machine, a model router: picks Haiku / Sonnet / Opus and an effort per prompt and per subagent.
 //
 //   prompt.submit  overrides (!opus, !pin, !up …) → rules → learned examples → heuristics → judge
 //                  → risk floor (raise only) → switch guard; the route is stored for the turn
@@ -406,7 +406,7 @@ export const register: Register = (on) => {
     try {
       await $.command.register({
         name: 'router',
-        description: 'Model router: route, stats, feedback (up/down/wrong), rules, pin, on/off',
+        description: 'claw-machine model router: route, stats, feedback (up/down/wrong), rules, pin, on/off',
         argumentHint: 'stats | up | down | wrong <model> | agents | agent [n] <model> | rule <tier> <regex> | rules | pin <model> | unpin | last | on | off',
         immediate: true,
       })

@@ -1,4 +1,4 @@
-// model-router CLI. Reads and writes the same files the mod does, so feedback from a terminal
+// claw-machine CLI. Reads and writes the same files the mod does, so feedback from a terminal
 // teaches the router too. Runs under bun, or node 22+ with --experimental-strip-types.
 //
 //   router                  what the router knows: paths, counts, the last route
@@ -126,7 +126,7 @@ function main(argv: string[]): string {
       const last = recent[recent.length - 1]
       const rules = loadRules()
       return [
-        `model-router · data in ${DIR}`,
+        `claw-machine · data in ${DIR}`,
         `rules: ${rules.keywords.length} keyword, ${rules.risk.length} risk categories   examples: ${readJsonl(EXAMPLES).length}   decisions: ${allDecisions().length}`,
         last ? `last route: ${decisionLine(last)}` : 'last route: none yet',
         '', 'router stats | last | up | down | good | wrong <model> | agents | agent [n] <model> | rule <tier> <regex> | rules | try <prompt>',

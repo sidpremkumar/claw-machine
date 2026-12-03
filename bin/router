@@ -1,5 +1,5 @@
 #!/bin/sh
-# model-router CLI: the same files the mod reads, from any terminal.
+# claw-machine CLI: the same files the mod reads, from any terminal.
 # Link it onto your PATH:  ln -s "$PWD/bin/router" ~/.local/bin/router
 SELF="$0"
 while [ -L "$SELF" ]; do

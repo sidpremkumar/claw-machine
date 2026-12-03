@@ -27,7 +27,7 @@ test('other uses of "conflict" do not', async () => {
 
 test('the note names the cheaper model, the brief and when to keep the work', async () => {
   const note = handoffNote(DEFAULT_HANDOFF[0]!)
-  expect(note).toContain('send this kind of work to Sonnet (high effort)')
+  expect(note).toContain('sends this kind of work to Sonnet (high effort)')
   expect(note).toContain('subagent_type general-purpose')
   expect(note).toContain('the branch being merged or rebased')
   expect(note).toContain('Keep the work yourself only if the conflicts are genuinely complex')

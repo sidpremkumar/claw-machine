@@ -1,12 +1,14 @@
-<p align="center"><img src="docs/logo.png" alt="model-router mascot: a cute fox-cat in a headset and hoodie, paw on a little router whose three cables run to a small, a medium and a big chip" width="260"></p>
+<p align="center"><img src="docs/logo.png" alt="claw-machine mascot: a cute fox-cat in a headset and hoodie, paw on a little router whose three cables run to a small, a medium and a big chip" width="260"></p>
 
-<h1 align="center">model-router</h1>
+<h1 align="center">claw-machine</h1>
 
-**Stop running Opus for everything.** model-router is a Claude Code mod that picks Haiku, Sonnet or Opus, and an effort level, for every prompt and every subagent. It sends quick questions to Haiku, everyday edits to Sonnet, and hard, risky or architectural work to Opus. When it gets one wrong, you tell it in two keystrokes (`!up`) and it learns.
+<p align="center"><i>Drop a prompt in, the claw picks the model.</i></p>
+
+**Stop running Opus for everything.** claw-machine is a Claude Code mod that picks Haiku, Sonnet or Opus, and an effort level, for every prompt and every subagent. It sends quick questions to Haiku, everyday edits to Sonnet, and hard, risky or architectural work to Opus. When it gets one wrong, you tell it in two keystrokes (`!up`) and it learns.
 
 It runs inside Claude Code on your existing login: no proxy, no API key, no server. Everything it learns is a plain file on your machine that you can read and edit.
 
-![How model-router picks a model for each prompt](docs/how-it-works.png)
+![How claw-machine picks a model for each prompt](docs/how-it-works.png)
 
 <sub>The diagram's source is [`docs/how-it-works.excalidraw`](docs/how-it-works.excalidraw). Open it at [excalidraw.com](https://excalidraw.com) to edit it.</sub>
 
@@ -15,7 +17,7 @@ It runs inside Claude Code on your existing login: no proxy, no API key, no serv
 You need Claude Code 2.1.332 or later (the version it is tested on). At the prompt of a terminal session:
 
 ```
-/plugin install model-router --marketplace sidpremkumar/model-router
+/plugin install claw-machine --marketplace sidpremkumar/claw-machine
 ```
 
 Answer `y` to add the marketplace, then pick a scope (user scope routes every session). The mod is active right away.
@@ -23,10 +25,10 @@ Answer `y` to add the marketplace, then pick a scope (user scope routes every se
 From a shell:
 
 ```bash
-claude plugin install model-router --marketplace sidpremkumar/model-router
+claude plugin install claw-machine --marketplace sidpremkumar/claw-machine
 ```
 
-In the Claude desktop app, where `/plugin` doesn't run: click **+** next to the prompt box, then **Plugins** → **Add marketplace** with `sidpremkumar/model-router`, then **Add plugin**.
+In the Claude desktop app, where `/plugin` doesn't run: click **+** next to the prompt box, then **Plugins** → **Add marketplace** with `sidpremkumar/claw-machine`, then **Add plugin**.
 
 To turn it off for one session, type `/router off`. To turn it off everywhere, set `ROUTER=off` in your environment.
 
@@ -137,8 +139,8 @@ Each subagent gets its own model, chosen from the task Claude writes for it, thr
 The `router` CLI reads and writes the same files, so you can correct the last prompt without leaving your shell. It runs on `bun` if installed, otherwise Node 22+.
 
 ```bash
-git clone https://github.com/sidpremkumar/model-router
-ln -s "$PWD/model-router/bin/router" ~/.local/bin/router
+git clone https://github.com/sidpremkumar/claw-machine
+ln -s "$PWD/claw-machine/bin/router" ~/.local/bin/router
 ```
 
 ```bash
@@ -156,7 +158,7 @@ If you use a custom `CLAUDE_CONFIG_DIR`, set it for the CLI too, since each conf
 
 ## Your data
 
-Everything lives in plain files under `~/.claude/plugins/data/model-router/` (or under your `CLAUDE_CONFIG_DIR`). The mod re-reads rules and examples before every prompt, so edits take effect immediately.
+Everything lives in plain files under `~/.claude/plugins/data/model-router/` (or under your `CLAUDE_CONFIG_DIR`). The folder keeps the name `model-router`, the mod's first name, so nothing an earlier install learned is lost. The mod re-reads rules and examples before every prompt, so edits take effect immediately.
 
 | File | What |
 | ---- | ---- |
@@ -194,7 +196,7 @@ Use it for a week or two, then run `/router stats`. Aim for a rescue rate under 
 ## Development
 
 ```bash
-git clone https://github.com/sidpremkumar/model-router && cd model-router
+git clone https://github.com/sidpremkumar/claw-machine && cd claw-machine
 claude --plugin-dir .          # run a session with your working copy
 claude plugin test .           # unit tests
 claude plugin validate .       # what the engine will load and refuse

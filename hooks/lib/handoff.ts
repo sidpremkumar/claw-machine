@@ -35,7 +35,7 @@ export function matchHandoff(text: string, rules: readonly HandoffRule[]): Hando
 export function handoffNote(rule: HandoffRule): string {
   const r = ROUTES[rule.tier]
   return [
-    `Model router: this request is ${rule.label}. The user's model-router settings send this kind of work to ${cap(r.model)} (${r.effort} effort), a cheaper model than yours, so do not do it yourself, even when it looks small.`,
+    `Model router: this request is ${rule.label}. The user's model router (claw-machine) sends this kind of work to ${cap(r.model)} (${r.effort} effort), a cheaper model than yours, so do not do it yourself, even when it looks small.`,
     'Call the Agent tool (subagent_type general-purpose) with a self-contained brief',
     rule.brief ? `that states ${rule.brief}, since it cannot see this conversation.` : 'that states every name, path and command it needs, since it cannot see this conversation.',
     'Then answer from its report, and open files yourself only if the report gives you a reason to doubt it.',
