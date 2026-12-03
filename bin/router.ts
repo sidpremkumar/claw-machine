@@ -17,6 +17,7 @@ import { classify } from '../hooks/lib/classify.ts'
 import { hashOf, matchRule, nearest, suggestRule, tokens } from '../hooks/lib/learn.ts'
 import { parseAgentFeedback, parseFeedback, tierAfter, type Feedback } from '../hooks/lib/overrides.ts'
 import { DEFAULT_RISK, compileRisk, riskMatches } from '../hooks/lib/risk.ts'
+import { DEFAULT_HANDOFF, matchHandoff } from '../hooks/lib/handoff.ts'
 import { agentRow, decisionLine, statsText, tierLabel } from '../hooks/lib/stats.ts'
 import type { Decision, Example, Rules, Tier } from '../hooks/lib/types.ts'
 import { ROUTES, cap, parseTier, tierIndex } from '../hooks/lib/types.ts'
@@ -34,7 +35,7 @@ const writeJson = (p: string, v: unknown): void => { mkdirSync(DIR, { recursive:
 
 type RecentRow = Decision & { tokens: string[] }
 
-function loadRules(): Rules { const r = readJson<Partial<Rules>>(RULES, {}); return { keywords: r.keywords ?? [], risk: r.risk ?? DEFAULT_RISK } }
+function loadRules(): Rules { const r = readJson<Partial<Rules>>(RULES, {}); return { keywords: r.keywords ?? [], risk: r.risk ?? DEFAULT_RISK, handoff: r.handoff ?? DEFAULT_HANDOFF } }
 function allDecisions(): Decision[] {
   if (!existsSync(DECISIONS)) return []
   return readdirSync(DECISIONS).filter((f) => f.endsWith('.jsonl')).flatMap((f) => readJsonl<Decision>(join(DECISIONS, f))).sort((a, b) => a.ts.localeCompare(b.ts))
@@ -103,7 +104,12 @@ function tryPrompt(text: string): string {
     near ? `learned: ${Math.round(near.sim * 100)}% like a corrected prompt → ${tierLabel(near.example.tier)}` : 'learned: no similar example',
     risk.length ? `risk floor: ${risk.join(', ')} → forced to ${tierLabel('T3')}` : 'risk floor: no match',
   ]
-  const final: Tier = risk.length ? 'T3' : rule ? rule.tier : near ? near.example.tier : c.tier
+  let final: Tier = risk.length ? 'T3' : rule ? rule.tier : near ? near.example.tier : c.tier
+  const ho = risk.length ? null : matchHandoff(text, rules.handoff)
+  if (ho) {
+    lines.push(`handoff rule: ${ho.label} → ${tierLabel(ho.tier)}; a session on a pricier model is asked to hand it to a ${cap(ROUTES[ho.tier].model)} subagent`)
+    if (tierIndex(final) < tierIndex(ho.tier)) final = ho.tier
+  }
   lines.push(`→ would run on ${cap(ROUTES[final].model)} · ${ROUTES[final].effort}`)
   return lines.join('\n')
 }
@@ -141,7 +147,9 @@ function main(argv: string[]): string {
     }
     case 'rules': {
       const r = loadRules()
-      return [`keyword rules (${RULES}):`, ...(r.keywords.length ? r.keywords.map((k) => `  /${k.match}/i → ${k.tier}`) : ['  none']), '', 'risk floor → T3:', ...r.risk.map((x) => `  ${x.category}: ${x.patterns.join(', ')}`)].join('\n')
+      return [`keyword rules (${RULES}):`, ...(r.keywords.length ? r.keywords.map((k) => `  /${k.match}/i → ${k.tier}`) : ['  none']), '',
+        'handoff rules (work that belongs on a tier; a pricier session hands it to a subagent):', ...(r.handoff.length ? r.handoff.map((h) => `  ${h.label} → ${tierLabel(h.tier)}`) : ['  none']), '',
+        'risk floor → T3:', ...r.risk.map((x) => `  ${x.category}: ${x.patterns.join(', ')}`)].join('\n')
     }
     case 'try': return rest.length ? tryPrompt(rest.join(' ')) : 'usage: router try <prompt text>'
     case 'path': return DIR

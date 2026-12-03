@@ -46,7 +46,7 @@ export function statsText(all: readonly Decision[], days: number, nowMs: number)
   if (asked) {
     const took = agents.filter((d) => d.delegated && d.source !== 'feedback' && !d.mid_run)
     const cheap = took.filter((d) => d.model !== 'opus').length
-    lines.push(`delegation: on ${asked} long-context prompts the main model was asked to hand off routine steps · ${took.length} subagents took them (${cheap} below Opus)`)
+    lines.push(`delegation: on ${asked} prompts the main model was asked to hand work to a subagent · ${took.length} subagents took it (${cheap} below Opus)`)
   }
   if (topRisk.size) lines.push(`top risk patterns: ${[...topRisk.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => `${k} ×${v}`).join(', ')}`)
   return lines.join('\n')

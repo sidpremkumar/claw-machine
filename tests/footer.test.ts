@@ -67,7 +67,7 @@ test('stats report delegation', async () => {
     { ...base, id: 'm', ts, source: 'switch_guard', tier: 'T3', model: 'opus', delegate: 'T1' },
     { ...base, id: 'a', ts, source: 'delegated', tier: 'T1', model: 'sonnet', agent: 'general-purpose', delegated: true },
   ], 7, Date.now())
-  expect(text).toContain('delegation: on 1 long-context prompts the main model was asked to hand off routine steps · 1 subagents took them (1 below Opus)')
+  expect(text).toContain('delegation: on 1 prompts the main model was asked to hand work to a subagent · 1 subagents took it (1 below Opus)')
 })
 
 test('the one-line subagent list numbers from the newest', async () => {

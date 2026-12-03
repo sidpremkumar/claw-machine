@@ -1,4 +1,5 @@
 // Shared types and the tier table. Pure: no `$`, no I/O.
+import type { HandoffRule } from './handoff.ts'
 
 export type Tier = 'T0' | 'T1' | 'T2' | 'T3'
 export type Family = 'haiku' | 'sonnet' | 'opus'
@@ -6,7 +7,7 @@ export type Effort = 'low' | 'medium' | 'high'
 export type Confidence = 'high' | 'low'
 export type Source =
   | 'heuristic' | 'judge' | 'pin' | 'session_pin' | 'risk_floor' | 'switch_guard'
-  | 'rule' | 'learned' | 'explore' | 'feedback' | 'delegated'
+  | 'rule' | 'learned' | 'explore' | 'feedback' | 'delegated' | 'named'
 
 export const TIERS: readonly Tier[] = ['T0', 'T1', 'T2', 'T3']
 
@@ -40,7 +41,8 @@ export interface Route {
   reason: string
   riskMatches: string[]
   confidence: Confidence
-  delegate?: Tier // the switch guard kept a pricier model; routine steps should go to a subagent on this tier
+  delegate?: Tier // the main model is pricier than the work needs; hands-on steps should go to a subagent on this tier
+  handoff?: HandoffRule // set when a handoff rule (not the switch guard) asked for the subagent
 }
 
 // One line of decisions/<session>.jsonl. Prompt text is never here unless logPromptText is on.
@@ -84,7 +86,7 @@ export interface Example {
 
 export interface Rule { match: string; tier: Tier; note?: string }
 export interface RiskRule { category: string; patterns: string[] }
-export interface Rules { keywords: Rule[]; risk: RiskRule[] }
+export interface Rules { keywords: Rule[]; risk: RiskRule[]; handoff: HandoffRule[] }
 
 export interface Config {
   enabled: boolean

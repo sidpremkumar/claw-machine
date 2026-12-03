@@ -52,6 +52,28 @@ Every prompt goes down a ladder. The first step that decides wins, and two safet
 
 The chosen model and effort are set on every request Claude makes, so the model can change from one prompt to the next.
 
+## Handoff rules: work that belongs on a set model
+
+Some work runs fine on a cheaper model, whatever the session is on. A **handoff rule** names that work and its tier. It ships with one: **resolving merge conflicts → Sonnet, high effort**.
+
+- If the session runs on a **pricier** model (pinned to Opus, or kept there by the switch guard), the main model is told that your settings send this work to Sonnet. It hands the hands-on steps to a Sonnet subagent with a self-contained brief, then answers from the report. It keeps the work only when the rule's exception holds: for merge conflicts, both sides rewrote the same logic in incompatible ways, the fix needs a design decision, or it depends on context a brief can't carry.
+- If the session would run **cheaper**, the prompt is raised to the rule's tier, so Haiku never resolves a conflict.
+- A per-prompt pin (`!opus fix the conflicts`) or the risk floor overrides the rule.
+
+Rules live in `rules.json` under `handoff`, so you can edit the default or add your own:
+
+```json
+{
+  "match": "\\b(merge|rebase)\\b[^.\\n]{0,40}\\bconflicts?\\b|<<<<<<<",
+  "tier": "T2",
+  "label": "resolving merge conflicts",
+  "brief": "the repository path, the branches involved, the conflicting files, and the commands that prove the result",
+  "unless": "both sides rewrote the same logic in incompatible ways"
+}
+```
+
+`match` is a case-insensitive regex on your prompt. `label` names the work in the note and the footer. `brief` says what the brief must state, and `unless` says when the main model keeps the work. `/router rules` lists them, and `router try "<prompt>"` shows whether one matches.
+
 ## Teaching it
 
 When a prompt ran on the wrong model, say so as your next message. Nothing is sent to Claude:
@@ -79,7 +101,7 @@ Each subagent gets its own model, chosen from the task Claude writes for it, thr
 
 - **Explore agents** run on Haiku unless one of your rules or corrections says otherwise, or their task names something risky.
 - **Mid-run moves.** A subagent below Opus that edits a risky file or runs a risky command moves to Opus for the rest of its run, with a toast. Reads don't count, and the read-only Explore and Plan agents never move.
-- **Left alone:** forks (they keep the session's model) and agents whose definition names a model.
+- **Named models.** When Claude or an agent's definition names a model for a subagent, that model is kept. The run is still tracked, so it shows in the footer, `!agents` and the stats, and a correction or the risk floor can still move it. Forks keep the session's model.
 - **Corrections** (`!agent opus`) teach the router about subagent tasks. A subagent that is still running switches from its next step. Your own prompts only learn from corrections to your prompts, since Claude words subagent tasks differently from how you write.
 
 ## Seeing what it did
@@ -137,7 +159,7 @@ Everything lives in plain files under `~/.claude/plugins/data/model-router/` (or
 | File | What |
 | ---- | ---- |
 | `config.json` | settings (below) |
-| `rules.json` | `keywords`: your regex → tier rules, checked first. `risk`: the risk-floor patterns by category. Prune false positives here. |
+| `rules.json` | `keywords`: your regex → tier rules, checked first. `handoff`: work that belongs on a set tier (merge conflicts → Sonnet by default). `risk`: the risk-floor patterns by category. Prune false positives here. |
 | `examples.jsonl` | your corrections: content words, tier, and a short task summary. Never the prompt text. |
 | `recent.json`, `recent-agents.json` | the last 20 routed prompts and subagents with their content words, so the CLI can correct them |
 | `decisions/<session>.jsonl` | one line per decision: tier, model, effort, source, reason, risk matches, context size, rescue markers |

@@ -1,7 +1,7 @@
 // The local database: plain files under the plugin data directory, so anyone can read or edit them.
 //
 //   config.json          settings (seeded from the plugin's shipped config.json)
-//   rules.json           { keywords: [{match, tier}], risk: [{category, patterns}] }  ← edit freely
+//   rules.json           { keywords: [{match, tier}], risk: [{category, patterns}], handoff: [{match, tier, label, …}] }  ← edit freely
 //   examples.jsonl       labeled prompts the router learned from (word bags, never prompt text)
 //   recent.json          the last N decisions with word bags, so the CLI can give feedback on them
 //   recent-agents.json   the same for subagents
@@ -12,6 +12,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Config, Decision, Example, Rules } from './types.ts'
 import { DEFAULT_CONFIG } from './types.ts'
 import { DEFAULT_RISK } from './risk.ts'
+import { DEFAULT_HANDOFF } from './handoff.ts'
 
 export async function dataDir($: EngineInterface): Promise<string> {
   try { const d = await $.env.get('CLAUDE_PLUGIN_DATA'); if (d) return d } catch {}
@@ -46,10 +47,10 @@ export async function loadConfig($: EngineInterface, root: string): Promise<Conf
 export async function loadRules($: EngineInterface, root: string): Promise<Rules> {
   const path = await rulesPath($)
   const own = await readJson<Partial<Rules> | null>($, path, null)
-  if (own) return { keywords: own.keywords ?? [], risk: own.risk ?? DEFAULT_RISK }
+  if (own) return { keywords: own.keywords ?? [], risk: own.risk ?? DEFAULT_RISK, handoff: own.handoff ?? DEFAULT_HANDOFF }
   const shipped = await readJson<{ risk?: Rules['risk'] } | Rules['risk']>($, `${root}/risk-rules.json`, DEFAULT_RISK)
   const risk = Array.isArray(shipped) ? shipped : shipped.risk ?? DEFAULT_RISK
-  const seeded: Rules = { keywords: [], risk }
+  const seeded: Rules = { keywords: [], risk, handoff: DEFAULT_HANDOFF }
   try { await writeJson($, path, seeded) } catch {}
   return seeded
 }

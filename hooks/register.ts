@@ -19,6 +19,7 @@ import { commandShape, compileRisk, riskMatches, type CompiledRisk } from './lib
 import { bestSim, hashOf, matchRule, needsJudge, nearest, pickShots, projectBias, shotLine, suggestRule, tokens } from './lib/learn.ts'
 import { envOff, parseAgentFeedback, parseFeedback, parseOverride, tierAfter, type Feedback } from './lib/overrides.ts'
 import { applyGuard, delegateNote, delegatedTier } from './lib/guard.ts'
+import { handoffNote, matchHandoff, type HandoffRule } from './lib/handoff.ts'
 import { judge, summarize } from './lib/judge.ts'
 import { loadConfig, loadRules, loadExamples, saveRules, saveExamples, writeDecisions, readAllDecisions, pushRecent, rulesPath } from './lib/store.ts'
 import { agentRow, agentsBrief, agentsShort, decisionLine, footerLine, statsText, tierLabel, whyOf } from './lib/stats.ts'
@@ -26,12 +27,12 @@ import { agentRow, agentsBrief, agentsShort, decisionLine, footerLine, statsText
 type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 interface Recent { decision: Decision; tokens: string[]; promptNo: number }
 // A routed subagent: what it was routed to, what it runs on now, and the words of its task.
-interface AgentRun { id?: string; decisionId: string; type: string; routed: Tier; tier: Tier; source: Source; reason: string; tokens: string[]; hash: string; promptNo: number; running: boolean; escalated?: string }
+interface AgentRun { id?: string; decisionId: string; type: string; routed: Tier; tier: Tier; source: Source; reason: string; tokens: string[]; hash: string; promptNo: number; running: boolean; escalated?: string; named?: string }
 
 const S = {
   loaded: false,
   cfg: DEFAULT_CONFIG as Config,
-  rules: { keywords: [], risk: [] } as Rules,
+  rules: { keywords: [], risk: [], handoff: [] } as Rules,
   risk: [] as CompiledRisk[],
   examples: [] as Example[],
   sessionId: 'unknown',
@@ -171,7 +172,12 @@ async function decide($: EngineInterface, text: string, pinTier: Tier | null, ki
     else { tier = 'T3'; source = 'risk_floor'; reason = `risk floor: ${risk.slice(0, 3).join(', ')}` }
   }
 
+  // Handoff rules: work that belongs on a set tier. Below it, the prompt is raised to it.
+  const rule = !pinTier && source !== 'risk_floor' ? matchHandoff(text, S.rules.handoff) : null
+  if (rule && tierIndex(tier) < tierIndex(rule.tier)) { tier = rule.tier; source = 'rule'; reason = `handoff rule: ${rule.label} runs on ${cap(ROUTES[rule.tier].model)}` }
+
   let delegate: Tier | undefined
+  let handoff: HandoffRule | undefined
   if (kind === 'prompt') {
     const g = applyGuard({ current: S.current?.tier ?? null, proposed: tier, contextTokens: S.contextTokens, threshold: S.cfg.switchGuardTokens, riskFired: risk.length > 0, pinned: !!pinTier || !!S.sessionPin })
     if (g.guarded) {
@@ -180,7 +186,13 @@ async function decide($: EngineInterface, text: string, pinTier: Tier | null, ki
       if (g.blocked && S.cfg.delegateWhenGuarded && S.cfg.routeSubagents) { delegate = g.blocked; reason += `; asked it to hand routine steps to a ${cap(ROUTES[g.blocked].model)} subagent` }
     }
   }
-  return { tier, model: ROUTES[tier].model, effort: ROUTES[tier].effort, source, reason, riskMatches: risk, confidence, ...(delegate ? { delegate } : {}) }
+  // Above it (a pinned or guarded pricier model), the main model is asked to hand the work to a subagent.
+  if (kind === 'prompt' && rule && S.cfg.routeSubagents && tierIndex(tier) > tierIndex(rule.tier)) {
+    delegate = rule.tier
+    handoff = rule
+    reason += `; asked it to hand ${rule.label} to a ${cap(ROUTES[rule.tier].model)} subagent`
+  }
+  return { tier, model: ROUTES[tier].model, effort: ROUTES[tier].effort, source, reason, riskMatches: risk, confidence, ...(delegate ? { delegate } : {}), ...(handoff ? { handoff } : {}) }
 }
 
 async function record($: EngineInterface, r: Route, text: string, extra: Partial<Decision> = {}): Promise<Decision> {
@@ -345,7 +357,8 @@ async function routerCommand($: EngineInterface, args: string): Promise<string> 
     case 'rules': {
       const kw = S.rules.keywords.length ? S.rules.keywords.map((r) => `  /${r.match}/i → ${r.tier}${r.note ? `  (${r.note})` : ''}`).join('\n') : '  (none yet: /router rule <tier> <regex>)'
       const risk = S.rules.risk.map((r) => `  ${r.category}: ${r.patterns.join(', ')}`).join('\n')
-      return `keyword rules (checked first):\n${kw}\n\nrisk floor → T3 (edit to tune false positives):\n${risk}\n\nfile: ${await rulesPath($)}`
+      const ho = S.rules.handoff.length ? S.rules.handoff.map((r) => `  ${r.label} → ${tierLabel(r.tier)}  /${r.match.length > 60 ? `${r.match.slice(0, 59)}…` : r.match}/i`).join('\n') : '  (none)'
+      return `keyword rules (checked first):\n${kw}\n\nhandoff rules (work that belongs on a tier; a pricier session hands it to a subagent):\n${ho}\n\nrisk floor → T3 (edit to tune false positives):\n${risk}\n\nfile: ${await rulesPath($)}`
     }
     case 'last': {
       const n = Number(words[1]) || 5
@@ -447,7 +460,7 @@ export const register: Register = (on) => {
     // model is asked to write it as the last line of its reply.
     const asText = S.uiOn && S.cfg.textFooterEntrypoints.includes(S.entrypoint) ? footerLine(`claude-${r.model}`, r, true) : null
     const notes = [
-      ...(r.delegate ? [delegateNote(r.delegate, S.contextTokens)] : []),
+      ...(r.handoff ? [handoffNote(r.handoff)] : r.delegate ? [delegateNote(r.delegate, S.contextTokens)] : []),
       ...(asText ? [`Model router: end your final reply to this prompt with the line below, exactly as written, on its own line after a blank line, with nothing after it. Do not mention this note.\n${asText}`] : []),
     ]
     const context = notes.length ? { context: [...(e.context ?? []), ...notes] } : {}
@@ -460,6 +473,7 @@ export const register: Register = (on) => {
       // A routed subagent runs on its route every step, so a correction or a mid-run move lands at once.
       const a = S.agentRuns.find((x) => x.id === e.agentId)
       if (!a || !S.on || !S.cfg.enabled) return yield* next(e)
+      if (a.named && a.tier === a.routed) return yield* next(e) // a named model, unchanged since: left as it is
       const route = ROUTES[a.tier]
       return yield* next({ ...e, model: route.model, ...(e.effort !== undefined ? { effort: route.effort } : {}) })
     }
@@ -520,21 +534,31 @@ export const register: Register = (on) => {
 
   on('agent.spawn', async ($, e, next) => {
     await load($)
-    if (!S.on || !S.cfg.enabled || !S.cfg.routeSubagents || e.model || e.subagentType === 'fork') return next(e)
+    if (!S.on || !S.cfg.enabled || !S.cfg.routeSubagents || e.subagentType === 'fork') return next(e)
     await refresh($)
-    let r = await decide($, e.prompt, null, 'agent', e.subagentType)
-    // A subagent started during a prompt the guard kept on a pricier model takes routine work off it:
-    // a guess (heuristics, judge) is capped at the tier that prompt would have had.
-    const handoff = S.current?.delegate && S.cfg.delegateWhenGuarded ? S.current.delegate : null
-    const capped = handoff ? delegatedTier(r.tier, r.source, handoff) : null
-    if (capped) r = routeFor(capped, 'delegated', `routine work handed off from a long ${cap(S.current?.model ?? 'opus')} session`)
+    // A subagent started while the main model was asked to hand work off takes that work off it.
+    const handoff = S.current?.delegate && (S.current.handoff || S.cfg.delegateWhenGuarded) ? S.current.delegate : null
+    let r: Route
+    const fam = e.model ? familyOf(e.model) : null
+    if (e.model) {
+      // Claude (or the agent's definition) named a model: it is kept, and the run is still tracked,
+      // so the footer, !agents and the stats see it and a correction or the risk floor can move it.
+      if (!fam) return next(e)
+      const tier = handoff && ROUTES[handoff].model === fam ? handoff : tierOfFamily(fam)
+      r = routeFor(tier, 'named', `${cap(fam)} was named for this subagent`)
+    } else {
+      r = await decide($, e.prompt, null, 'agent', e.subagentType)
+      // A guess (heuristics, judge) is capped at the tier the handed-off work would have had.
+      const capped = handoff ? delegatedTier(r.tier, r.source, handoff) : null
+      if (capped) r = routeFor(capped, 'delegated', `work handed off from ${cap(S.current?.model ?? 'opus')}`)
+    }
     const d = await record($, r, e.prompt, { agent: e.subagentType, ...(handoff ? { delegated: true } : {}) })
     const toks = tokens(e.prompt)
     AGENT_TEXTS.set(d.id, { label: e.description, text: e.prompt })
     for (const k of [...AGENT_TEXTS.keys()].slice(0, Math.max(0, AGENT_TEXTS.size - 10))) AGENT_TEXTS.delete(k)
     try { await pushRecent($, { ...d, tokens: toks }, S.cfg.recentKeep, 'recent-agents.json') } catch {}
-    const res = await next({ ...e, model: r.model })
-    S.agentRuns.push({ ...(res.agentId ? { id: res.agentId } : {}), decisionId: d.id, type: e.subagentType, routed: r.tier, tier: r.tier, source: r.source, reason: r.reason, tokens: toks, hash: d.prompt_hash, promptNo: S.promptNo, running: !!res.agentId })
+    const res = await next(e.model ? e : { ...e, model: r.model })
+    S.agentRuns.push({ ...(res.agentId ? { id: res.agentId } : {}), decisionId: d.id, type: e.subagentType, routed: r.tier, tier: r.tier, source: r.source, reason: r.reason, tokens: toks, hash: d.prompt_hash, promptNo: S.promptNo, running: !!res.agentId, ...(e.model ? { named: e.model } : {}) })
     if (S.agentRuns.length > 20) S.agentRuns.shift()
     await persist($)
     return res
