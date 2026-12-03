@@ -1,4 +1,6 @@
-# model-router
+<p align="center"><img src="docs/logo.png" alt="model-router mascot: a cute fox-cat in a headset and hoodie, paw on a little router whose three cables run to a small, a medium and a big chip" width="260"></p>
+
+<h1 align="center">model-router</h1>
 
 **Stop running Opus for everything.** model-router is a Claude Code mod that picks Haiku, Sonnet or Opus, and an effort level, for every prompt and every subagent. It sends quick questions to Haiku, everyday edits to Sonnet, and hard, risky or architectural work to Opus. When it gets one wrong, you tell it in two keystrokes (`!up`) and it learns.
 
