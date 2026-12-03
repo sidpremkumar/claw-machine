@@ -43,6 +43,8 @@ To turn it off for one session, type `/router off`. To turn it off everywhere, s
 
 ## How it picks
 
+![The six steps a prompt goes through to get its model](docs/how-it-picks.png)
+
 Every prompt goes down a ladder. The first step that decides wins, and two safety steps can still change the answer at the end.
 
 1. **Overrides.** `!opus <prompt>` (or `!haiku`, `!sonnet`) pins one prompt. `!pin sonnet` pins the session, and so does choosing a model with `/model`. `!unpin` resumes routing.
