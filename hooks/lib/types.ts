@@ -7,7 +7,8 @@ export type Effort = 'low' | 'medium' | 'high'
 export type Confidence = 'high' | 'low'
 export type Source =
   | 'heuristic' | 'judge' | 'pin' | 'session_pin' | 'risk_floor' | 'switch_guard'
-  | 'rule' | 'learned' | 'explore' | 'feedback' | 'delegated' | 'named'
+  | 'rule' | 'learned' | 'explore' | 'feedback' | 'correction' | 'delegated' | 'named'
+  | 'backfill' // not a router decision: rebuilt from a transcript by `router backfill` after its log row was lost
 
 export const TIERS: readonly Tier[] = ['T0', 'T1', 'T2', 'T3']
 
@@ -41,7 +42,9 @@ export interface Route {
   reason: string
   riskMatches: string[]
   confidence: Confidence
+  signals?: string[] // the keywords that matched the heuristic (never the prompt)
   delegate?: Tier // the main model is pricier than the work needs; hands-on steps should go to a subagent on this tier
+  handedUp?: boolean // delegate is a floor, not a cap: the main chat stays small and hands the risky part up to a subagent on that tier
   handoff?: HandoffRule // set when a handoff rule (not the switch guard) asked for the subagent
 }
 
@@ -59,6 +62,7 @@ export interface Decision {
   effort: Effort
   reason: string
   risk_matches: string[]
+  signals?: string[] // heuristic keywords that matched, e.g. design:plan
   context_tokens: number
   switched: boolean
   confidence: Confidence
@@ -66,13 +70,19 @@ export interface Decision {
   rescue_of?: string
   overspend_of?: string
   delegate?: Tier // main prompt: the guard kept the model and suggested a subagent on this tier
+  handed_up?: boolean // main prompt: kept its smaller model and was asked to hand the risky part up to a subagent on `delegate`
   delegated?: boolean // subagent: spawned during such a prompt, so it took routine work off the main model
-  mid_run?: boolean // a subagent moved up while running (it touched a risky file or command)
+  mid_run?: boolean // moved up while running: a subagent that touched a risky file or command, or a main chat that made the risky change itself during a hand-up
+  budget_nudge?: number // main prompt: the chat was this many k tokens long and was nudged to wrap up with a handoff note
+  compacted_at?: number // main prompt: the chat was this many k tokens long and was compacted after its answer
+  compact?: { at: number; outcome: string } // main prompt: the last auto-compact attempt or skip after its answer: the chat's k tokens, and 'scheduled' | 'submitted' (a /compact prompt, headless sessions) | 'done' | 'skipped:<why>' | 'failed:<message>' (never prompt text)
+  wrapped_at?: number // subagent: told to wrap up and report back at this many k tokens of context
   usage?: Usage // the real tokens its turn used, added when the turn completed
   calls?: number // tool calls its turn made, added when the turn completed
   fails?: number // …that errored, or ran a command that exited non-zero
   aborted?: boolean // you interrupted it
   prompt_text?: string
+  backfilled?: boolean // an estimate rebuilt from the transcript by `router backfill`, not a decision the router logged
 }
 
 // A labeled prompt the router learns from: the person said what tier it should have been.
@@ -95,11 +105,16 @@ export interface Rules { keywords: Rule[]; risk: RiskRule[]; handoff: HandoffRul
 export interface Config {
   enabled: boolean
   switchGuardTokens: number
+  delegateMinTokens: number
+  idleColdMs: number
   judge: { enabled: boolean; timeoutMs: number; model: string; maxShots: number; reviewCheapAfterRescue: boolean }
   exploreAgentsOnHaiku: boolean
   routeSubagents: boolean
   escalateSubagents: boolean
   delegateWhenGuarded: boolean
+  escalateViaSubagent: boolean
+  handUpBackstop: boolean
+  budget: Budget
   logPromptText: boolean
   learnThreshold: number
   projectBiasMin: number
@@ -107,6 +122,10 @@ export interface Config {
   textFooterEntrypoints: string[]
   savings: Savings
 }
+
+// Budget: context sizes at which the main chat is nudged to wrap up and a subagent is told to report back.
+// autoCompact (off by default) compacts the main chat, between turns, once it passes compactTokens.
+export interface Budget { enabled: boolean; mainTokens: number; mainEvery: number; agentTokens: number; autoCompact: boolean; compactTokens: number }
 
 // Usage: the token counts Claude Code reported for the turn(s) a decision ran, and the model that answered.
 export interface Usage { in: number; out: number; cacheRead: number; cacheWrite: number; model: string }
@@ -119,20 +138,26 @@ export interface Savings {
   outputTokens: number
   cacheReadRate: number
   cacheWriteRate: number
+  briefTokens: number // what a main chat writes to hand a task to a subagent, charged against the subagent's saving
 }
 
 export const DEFAULT_CONFIG: Config = {
   enabled: true,
   switchGuardTokens: 60000,
+  delegateMinTokens: 150000,
+  idleColdMs: 300000,
   judge: { enabled: true, timeoutMs: 3000, model: 'haiku', maxShots: 8, reviewCheapAfterRescue: true },
   exploreAgentsOnHaiku: true,
   routeSubagents: true,
   escalateSubagents: true,
   delegateWhenGuarded: true,
+  escalateViaSubagent: true,
+  handUpBackstop: true,
+  budget: { enabled: true, mainTokens: 200000, mainEvery: 100000, agentTokens: 150000, autoCompact: false, compactTokens: 250000 },
   logPromptText: false,
   learnThreshold: 0.5,
   projectBiasMin: 3,
   recentKeep: 20,
   textFooterEntrypoints: ['t3-code'],
-  savings: { prices: { haiku: [1, 5], sonnet: [3, 15], opus: [5, 25] }, callsPerPrompt: 4, freshInputTokens: 6000, outputTokens: 1200, cacheReadRate: 0.1, cacheWriteRate: 1.25 },
+  savings: { prices: { haiku: [1, 5], sonnet: [3, 15], opus: [5, 25] }, callsPerPrompt: 4, freshInputTokens: 6000, outputTokens: 1200, cacheReadRate: 0.1, cacheWriteRate: 1.25, briefTokens: 1500 },
 }

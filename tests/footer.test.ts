@@ -18,6 +18,7 @@ test('flags an answer from a model other than the routed one', async () => {
 
 test('says when the router is off, and stays quiet with no model', async () => {
   expect(footerLine('claude-opus-5-5', null, false)).toBe('↳ Opus · router off')
+  expect(footerLine('claude-opus-5-5', null, true)).toBe('↳ Opus · not routed')
   expect(footerLine(undefined, route('opus', 'high', 'pin', 'x'), true)).toBe(null)
 })
 
@@ -70,8 +71,51 @@ test('stats report delegation', async () => {
   expect(text).toContain('delegation: on 1 prompts the main model was asked to hand work to a subagent · 1 subagents took it (1 below Opus)')
 })
 
+test('stats report a hand-up apart from a delegation', async () => {
+  const base: Pick<Decision, 'session' | 'project' | 'prompt_hash' | 'prompt_len' | 'effort' | 'reason' | 'risk_matches' | 'context_tokens' | 'switched' | 'confidence'> =
+    { session: 's', project: 'p', prompt_hash: 'h', prompt_len: 1, effort: 'medium', reason: '', risk_matches: ['iac:terraform'], context_tokens: 300000, switched: false, confidence: 'high' }
+  const ts = new Date().toISOString()
+  const text = statsText([
+    { ...base, id: 'm', ts, source: 'risk_floor', tier: 'T1', model: 'sonnet', delegate: 'T3', handed_up: true },
+    { ...base, id: 'a', ts, source: 'delegated', tier: 'T3', model: 'opus', effort: 'high', agent: 'general-purpose', delegated: true, handed_up: true },
+  ], 7, Date.now())
+  expect(text).toContain('hand-up: on 1 prompts a long chat kept its model and was asked to hand the risky part to an Opus subagent · 1 subagents took it')
+  expect(text).not.toContain('delegation:')
+})
+
+test('the footer says a long chat kept its model and handed the risky part up', async () => {
+  const reason = 'risk floor: iac:terraform; kept Sonnet at 300k context; asked it to hand the risky part to an Opus subagent'
+  expect(footerLine('claude-sonnet-5-5', route('sonnet', 'medium', 'risk_floor', reason), true, 'general-purpose Opus'))
+    .toBe('↳ T1 · Sonnet · medium · risk floor: iac:terraform; kept Sonnet at 300k context; asked it to hand the risky part to an Opus subagent · subagents: general-purpose Opus')
+})
+
 test('the one-line subagent list numbers from the newest', async () => {
   const v = (type: string, tier: 'T0' | 'T1' | 'T3', routed: 'T0' | 'T1' | 'T3', what: string) => ({ type, tier, routed, source: 'heuristic', reason: '', what })
   expect(agentsShort([v('general-purpose', 'T1', 'T3', 'Create infra/main.tf file'), v('Explore', 'T0', 'T0', '')]))
     .toBe('#1 general-purpose → Sonnet (was Opus) "Create infra/main.tf file" · #2 Explore → Haiku')
+})
+
+test('stats count the budgets that fired, and say nothing when none did', async () => {
+  const base: Pick<Decision, 'session' | 'project' | 'prompt_hash' | 'prompt_len' | 'effort' | 'reason' | 'risk_matches' | 'context_tokens' | 'switched' | 'confidence'> =
+    { session: 's', project: 'p', prompt_hash: 'h', prompt_len: 1, effort: 'medium', reason: '', risk_matches: [], context_tokens: 250000, switched: false, confidence: 'high' }
+  const ts = new Date().toISOString()
+  const row = (id: string, extra: Partial<Decision>): Decision => ({ ...base, id, ts, source: 'heuristic', tier: 'T1', model: 'sonnet', ...extra })
+  const none = statsText([row('a', {}), row('b', { agent: 'general-purpose' })], 7, Date.now())
+  expect(none).not.toContain('budgets:')
+  const text = statsText([
+    row('m1', { budget_nudge: 200 }), row('m2', { budget_nudge: 300 }), row('m3', {}), row('m4', { budget_nudge: 400 }), row('m5', { budget_nudge: 500 }),
+    row('a1', { agent: 'general-purpose', wrapped_at: 155 }), row('a2', { agent: 'general-purpose', wrapped_at: 160 }), row('a3', { agent: 'Explore' }),
+  ], 7, Date.now())
+  expect(text).toContain('budgets: main chat nudged 4 times · 2 subagents told to wrap up')
+})
+
+test('stats count compactions in the budgets line, alone or with nudges', async () => {
+  const base: Pick<Decision, 'session' | 'project' | 'prompt_hash' | 'prompt_len' | 'effort' | 'reason' | 'risk_matches' | 'context_tokens' | 'switched' | 'confidence'> =
+    { session: 's', project: 'p', prompt_hash: 'h', prompt_len: 1, effort: 'medium', reason: '', risk_matches: [], context_tokens: 250000, switched: false, confidence: 'high' }
+  const ts = new Date().toISOString()
+  const row = (id: string, extra: Partial<Decision>): Decision => ({ ...base, id, ts, source: 'heuristic', tier: 'T1', model: 'sonnet', ...extra })
+  expect(statsText([row('m1', { compacted_at: 260 })], 7, Date.now())).toContain('budgets: main chat nudged 0 times · 0 subagents told to wrap up · compacted 1 time')
+  const both = statsText([row('m1', { budget_nudge: 300, compacted_at: 300 }), row('m2', { compacted_at: 280 }), row('m3', { budget_nudge: 200 })], 7, Date.now())
+  expect(both).toContain('main chat nudged 2 times · 0 subagents told to wrap up · compacted 2 times')
+  expect(statsText([row('m1', { budget_nudge: 200 })], 7, Date.now())).not.toContain('compacted')
 })

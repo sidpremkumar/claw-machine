@@ -27,7 +27,7 @@ export const failRate = (q: TierQuality): number => (q.measured ? q.fails / q.me
 export function qualityByTier(all: readonly Decision[], days: number, nowMs: number): TierQuality[] {
   const since = nowMs - days * 86400_000
   const byId = new Map(all.map((d) => [d.id, d]))
-  const main = all.filter((d) => !d.agent && d.source !== 'feedback' && Date.parse(d.ts) >= since)
+  const main = all.filter((d) => !d.agent && d.source !== 'feedback' && !d.mid_run && Date.parse(d.ts) >= since)
   const out = new Map<Tier, TierQuality>(TIERS.map((tier) => [tier, { tier, n: 0, rescued: 0, retried: 0, aborted: 0, measured: 0, calls: 0, fails: 0 }]))
   for (const d of main) {
     const q = out.get(d.tier)

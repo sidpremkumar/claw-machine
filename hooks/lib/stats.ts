@@ -6,11 +6,13 @@ import { qualityText } from './quality.ts'
 const pct = (n: number, d: number): string => (d ? `${Math.round((100 * n) / d)}%` : '-')
 const pad = (s: string | number, w: number): string => String(s).padEnd(w)
 
-export function statsText(all: readonly Decision[], days: number, nowMs: number): string {
+export function statsText(logged: readonly Decision[], days: number, nowMs: number): string {
+  // rows `router backfill` rebuilt from transcripts are cost estimates, not decisions the router made
+  const all = logged.filter((d) => !d.backfilled)
   const since = nowMs - days * 86400_000
   const byId = new Map(all.map((d) => [d.id, d]))
   const recent = all.filter((d) => Date.parse(d.ts) >= since)
-  const routed = recent.filter((d) => !d.agent && d.source !== 'feedback')
+  const routed = recent.filter((d) => !d.agent && d.source !== 'feedback' && !d.mid_run)
   const agents = recent.filter((d) => d.agent)
   if (!recent.length) return `router stats · last ${days} days · no decisions logged yet`
 
@@ -43,12 +45,32 @@ export function statsText(all: readonly Decision[], days: number, nowMs: number)
     const moved = agents.filter((d) => d.mid_run).length
     lines.push(`subagents: ${spawned.length} (${byModel.map(([m, n]) => `${cap(m)} ${n}`).join(', ')}) · you moved ${ups} up, ${downs} down · ${moved} moved to Opus mid-run`)
   }
-  const asked = routed.filter((d) => d.delegate).length
+  const asked = routed.filter((d) => d.delegate && !d.handed_up).length
   if (asked) {
-    const took = agents.filter((d) => d.delegated && d.source !== 'feedback' && !d.mid_run)
+    const took = agents.filter((d) => d.delegated && !d.handed_up && d.source !== 'feedback' && !d.mid_run)
     const cheap = took.filter((d) => d.model !== 'opus').length
     lines.push(`delegation: on ${asked} prompts the main model was asked to hand work to a subagent · ${took.length} subagents took it (${cheap} below Opus)`)
   }
+  const handedUp = routed.filter((d) => d.handed_up).length
+  if (handedUp) {
+    const took = agents.filter((d) => d.handed_up && d.source !== 'feedback' && !d.mid_run).length
+    lines.push(`hand-up: on ${handedUp} prompts a long chat kept its model and was asked to hand the risky part to an Opus subagent · ${took} subagents took it`)
+  }
+  const nudged = routed.filter((d) => d.budget_nudge !== undefined).length
+  const wrapped = agents.filter((d) => d.wrapped_at !== undefined).length
+  const compacted = routed.filter((d) => d.compacted_at !== undefined).length
+  // every auto-compact attempt or skip is logged: how many ran, failed, were skipped (and why), or never finished
+  const outcomes = routed.flatMap((d) => (d.compact ? [d.compact.outcome] : []))
+  const failed = outcomes.filter((o) => o.startsWith('failed')).length
+  const skipped = outcomes.filter((o) => o.startsWith('skipped'))
+  const pending = outcomes.filter((o) => o === 'scheduled' || o === 'submitted').length
+  const why = new Map<string, number>()
+  for (const o of skipped) why.set(o.slice(8), (why.get(o.slice(8)) ?? 0) + 1)
+  const attempts = outcomes.length - skipped.length
+  const compactNote = outcomes.length
+    ? ` · auto-compact: ${attempts} ${attempts === 1 ? 'attempt' : 'attempts'}, ${failed} failed${pending ? `, ${pending} never finished` : ''}${skipped.length ? `, ${skipped.length} skipped (${[...why.entries()].map(([k, v]) => `${k} ×${v}`).join(', ')})` : ''}`
+    : ''
+  if (nudged || wrapped || compacted || outcomes.length) lines.push(`budgets: main chat nudged ${nudged} ${nudged === 1 ? 'time' : 'times'} · ${wrapped} ${wrapped === 1 ? 'subagent' : 'subagents'} told to wrap up${compacted ? ` · compacted ${compacted} ${compacted === 1 ? 'time' : 'times'}` : ''}${compactNote}`)
   if (topRisk.size) lines.push(`top risk patterns: ${[...topRisk.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => `${k} ×${v}`).join(', ')}`)
   const quality = qualityText(all, days, nowMs)
   if (quality) lines.push('', quality)
@@ -109,7 +131,8 @@ export function footerLine(answered: string | undefined, route: { tier: string; 
   const fam = answered ? (/haiku/i.test(answered) ? 'haiku' : /sonnet/i.test(answered) ? 'sonnet' : /opus/i.test(answered) ? 'opus' : null) : null
   const name = fam ? fam.charAt(0).toUpperCase() + fam.slice(1) : answered
   if (!name) return null
-  if (!routerOn || !route) return `↳ ${name} · router off`
+  if (!routerOn) return `↳ ${name} · router off`
+  if (!route) return `↳ ${name} · not routed`
   const why = whyOf(route.source, route.reason)
   const src = route.source.replace(/_/g, ' ')
   const drift = fam && fam !== route.model ? ` (routed ${route.model})` : ''

@@ -3,12 +3,18 @@
 import type { Confidence, Tier } from './types.ts'
 import { tierAt, tierIndex } from './types.ts'
 
-export interface Classification { tier: Tier; confidence: Confidence; reason: string; scores: Record<Tier, number> }
+export interface Classification { tier: Tier; confidence: Confidence; reason: string; scores: Record<Tier, number>; signals: string[] }
+
+// The words that matched, lowercased and deduplicated, per class: kept in the decision log so a routing
+// can be traced to its keywords. Never the prompt itself.
 
 // Global regexes are used with count() only; `.test` on a /g regex would keep lastIndex.
 const EDIT = /\b(fix|fixes|add|change|rename|update|remove|tweak|adjust|implement|bump|patch|typo|write (a |the )?tests?|add (a |the )?tests?|hook up|wire up)\b/gi
 const SCOPE = /\b(across|all (the |of the )?files|every file|refactor|migrate|redesign|rewrite|restructure|consolidate|debug|investigate|root cause|not sure why|no idea why|intermittent|flaky|race condition|memory leak|performance)\b/gi
-const DESIGN = /\b(architect|architecture|plan|design|trade-?offs?|approach|should we|should i|strategy|rfc|spec|proposal|how would you|pros and cons|think through|from scratch)\b/gi
+// Strong design phrases count alone. Weak words (plan, design, approach, spec, strategy) show up in ordinary
+// task briefs and status text, so they count only when at least two of them appear.
+const DESIGN = /\b(architect|architecture|trade-?offs?|should we|should i|rfc|proposal|how would you|pros and cons|think through|from scratch)\b/gi
+const DESIGN_WEAK = /\b(plan|planning|design|approach|spec|strategy)\b/gi
 const QUESTION = /^(what|what's|how|how's|why|where|which|who|when|does|do|is|are|can|could|explain|show me|tell me|describe|summarize)\b/i
 const HAS_PATH = /(^|[\s"'(`])[\w./-]+\.(ts|tsx|js|jsx|mjs|py|go|rs|rb|java|kt|swift|md|json|ya?ml|toml|sql|sh|css|scss|html|tf|prisma)\b|\/[\w.-]+\//
 const CODE_BLOCK = /```[\s\S]*?```/
@@ -42,12 +48,20 @@ export function classify(prompt: string): Classification {
     scores.T0 += 2
     reasons.push('question shape')
   }
+  const signals: string[] = []
+  const words = (re: RegExp): string[] => [...new Set((typed.match(re) ?? []).map((w) => w.toLowerCase()))]
   const edits = count(EDIT, typed)
-  if (edits) { scores.T1 += Math.min(edits, 2); reasons.push('edit verb') }
+  if (edits) { scores.T1 += Math.min(edits, 2); reasons.push('edit verb'); signals.push(...words(EDIT).map((w) => `edit:${w}`)) }
   const scope = count(SCOPE, typed)
-  if (scope) { scores.T2 += Math.min(scope, 2) + 1; reasons.push('scope words') }
-  const design = count(DESIGN, typed)
-  if (design) { scores.T3 += Math.min(design, 2) + 1; reasons.push('design words') }
+  if (scope) { scores.T2 += Math.min(scope, 2) + 1; reasons.push('scope words'); signals.push(...words(SCOPE).map((w) => `scope:${w}`)) }
+  const strong = count(DESIGN, typed)
+  const weak = count(DESIGN_WEAK, typed)
+  const design = strong + (weak >= 2 ? weak : 0)
+  if (design) {
+    scores.T3 += Math.min(design, 2) + 1
+    reasons.push('design words')
+    signals.push(...words(DESIGN).map((w) => `design:${w}`), ...(weak >= 2 ? words(DESIGN_WEAK).map((w) => `design:${w}`) : []))
+  }
   if (typed.length > 1500) { scores.T2 += 1; reasons.push('long prompt') }
 
   const total = scores.T0 + scores.T1 + scores.T2 + scores.T3
@@ -67,5 +81,5 @@ export function classify(prompt: string): Classification {
     reasons.push('attachment bump')
   }
 
-  return { tier, confidence, reason: reasons.length ? reasons.join(', ') : 'no signal', scores }
+  return { tier, confidence, reason: reasons.length ? reasons.join(', ') : 'no signal', scores, signals: [...new Set(signals)] }
 }

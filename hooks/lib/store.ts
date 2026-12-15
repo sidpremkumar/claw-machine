@@ -11,7 +11,7 @@
 import type { EngineInterface } from 'claude-code'
 import type { Config, Decision, Example, Rules } from './types.ts'
 import { DEFAULT_CONFIG } from './types.ts'
-import { DEFAULT_RISK } from './risk.ts'
+import { DEFAULT_RISK, migrateRisk } from './risk.ts'
 import { DEFAULT_HANDOFF } from './handoff.ts'
 
 export async function dataDir($: EngineInterface): Promise<string> {
@@ -41,13 +41,19 @@ export async function loadConfig($: EngineInterface, root: string): Promise<Conf
   const path = `${await dataDir($)}/config.json`
   let own = await readJson<Partial<Config> | null>($, path, null)
   if (own === null) { own = { ...DEFAULT_CONFIG, ...shipped }; try { await writeJson($, path, own) } catch {} }
-  return { ...DEFAULT_CONFIG, ...shipped, ...own, judge: { ...DEFAULT_CONFIG.judge, ...(shipped.judge ?? {}), ...(own.judge ?? {}) } }
+  return { ...DEFAULT_CONFIG, ...shipped, ...own, judge: { ...DEFAULT_CONFIG.judge, ...(shipped.judge ?? {}), ...(own.judge ?? {}) }, budget: { ...DEFAULT_CONFIG.budget, ...(shipped.budget ?? {}), ...(own.budget ?? {}) } }
 }
 
 export async function loadRules($: EngineInterface, root: string): Promise<Rules> {
   const path = await rulesPath($)
   const own = await readJson<Partial<Rules> | null>($, path, null)
-  if (own) return { keywords: own.keywords ?? [], risk: own.risk ?? DEFAULT_RISK, handoff: own.handoff ?? DEFAULT_HANDOFF }
+  if (own) {
+    // A shipped risk pattern that was since replaced is swapped for its replacement, in the file too, so
+    // rules.json shows what the floor really uses. Patterns you edited or added are left alone.
+    const m = own.risk ? migrateRisk(own.risk) : null
+    if (m?.changed) { own.risk = m.risk; try { await writeJson($, path, own) } catch {} }
+    return { keywords: own.keywords ?? [], risk: own.risk ?? DEFAULT_RISK, handoff: own.handoff ?? DEFAULT_HANDOFF }
+  }
   const shipped = await readJson<{ risk?: Rules['risk'] } | Rules['risk']>($, `${root}/risk-rules.json`, DEFAULT_RISK)
   const risk = Array.isArray(shipped) ? shipped : shipped.risk ?? DEFAULT_RISK
   const seeded: Rules = { keywords: [], risk, handoff: DEFAULT_HANDOFF }
@@ -71,9 +77,32 @@ export async function saveExamples($: EngineInterface, all: readonly Example[]):
   await $.fs.write(`${await dataDir($)}/examples.jsonl`, all.map((e) => JSON.stringify(e)).join('\n') + (all.length ? '\n' : ''))
 }
 
+// mergeDecisions: the rows already on disk, each replaced by its in-memory copy (same id), then the new rows.
+// The session's memory can hold fewer rows than its file (a resumed session whose saved state was pruned,
+// a reload): a plain overwrite would drop the older rows. Pure.
+export function mergeDecisions(disk: readonly Decision[], mem: readonly Decision[]): Decision[] {
+  const byId = new Map(mem.map((d) => [d.id, d]))
+  const out = disk.map((d) => byId.get(d.id) ?? d)
+  const seen = new Set(disk.map((d) => d.id))
+  for (const d of mem) if (!seen.has(d.id)) out.push(d)
+  return out
+}
+
+function parseLines(text: string): Decision[] {
+  const out: Decision[] = []
+  for (const l of text.split('\n')) {
+    if (!l.trim()) continue
+    try { out.push(JSON.parse(l) as Decision) } catch {}
+  }
+  return out
+}
+
 export async function writeDecisions($: EngineInterface, sessionId: string, lines: readonly Decision[]): Promise<void> {
   const id = sessionId.replace(/[^\w.-]/g, '_') || 'no-session'
-  await $.fs.write(`${await dataDir($)}/decisions/${id}.jsonl`, lines.map((d) => JSON.stringify(d)).join('\n') + '\n')
+  const path = `${await dataDir($)}/decisions/${id}.jsonl`
+  let disk: Decision[] = []
+  try { if (await $.fs.exists(path)) disk = parseLines(await $.fs.read(path)) } catch {}
+  await $.fs.write(path, mergeDecisions(disk, lines).map((d) => JSON.stringify(d)).join('\n') + '\n')
 }
 
 export async function readAllDecisions($: EngineInterface): Promise<Decision[]> {

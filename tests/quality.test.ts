@@ -60,3 +60,16 @@ test('a clean cheap tier gets a clean verdict, and the text is a table', async (
   expect(qualityText(all, 7, NOW)).toContain('quality by tier')
   expect(qualityText([], 7, NOW)).toBe('')
 })
+
+test('a prompt carried after a correction is a normal routed prompt, its own row', async () => {
+  const first = dec({ tier: 'T1' })
+  const feedback = dec({ source: 'feedback', tier: 'T3', rescue_of: first.id })
+  const redo = dec({ source: 'correction', tier: 'T3', model: 'opus', calls: 6, fails: 1, aborted: true })
+  const rows = qualityByTier([first, feedback, redo], 7, NOW)
+  const t3 = rows.find((r) => r.tier === 'T3')!
+  expect(t3.n).toBe(1) // the redo, not the feedback line
+  expect(t3.measured).toBe(1)
+  expect(t3.fails).toBe(1)
+  expect(t3.aborted).toBe(1)
+  expect(rows.find((r) => r.tier === 'T1')!.rescued).toBe(1)
+})

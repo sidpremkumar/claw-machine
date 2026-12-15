@@ -34,3 +34,10 @@ test('no signal is low confidence at T1', async () => {
 test('one dominant signal is high confidence', async () => {
   expect(classify('what does this flag do?').confidence).toBe('high')
 })
+
+test('one weak design word does not send a prompt to T3; two do, and the matches are logged', async () => {
+  expect(classify('add the plan to the readme').tier).not.toBe('T3')
+  expect(classify('plan and design the new caching layer').tier).toBe('T3')
+  expect(classify('plan and design the new caching layer').signals).toEqual(expect.arrayContaining(['design:plan', 'design:design']))
+  expect(classify('fix the typo in the changelog').signals).toContain('edit:fix')
+})

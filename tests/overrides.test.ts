@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { emptyPrompt, parseAgentFeedback, parseFeedback, parseOverride, tierAfter } from '../hooks/lib/overrides.ts'
+import { commandPrompt, emptyPrompt, parseAgentFeedback, parseFeedback, parseOverride, tierAfter } from '../hooks/lib/overrides.ts'
 
 test('prefix pins strip the prefix', async () => {
   expect(parseOverride('!opus design the cache layer')).toEqual({ kind: 'pin', tier: 'T3', text: 'design the cache layer' })
@@ -59,4 +59,11 @@ test('a prompt with only an image is sent on the last route, never dropped', asy
   expect(emptyPrompt('', 0, true)).toBe('drop')
   expect(emptyPrompt('', 0, false)).toBe('pass')
   expect(emptyPrompt('look at this', 1, false)).toBe(null)
+})
+
+test('a skill or prompt command is routed on its name and arguments; /compact and the router are not', async () => {
+  expect(commandPrompt({ name: 'triage-ticket', args: ' move ABC-123 to the next sprint ' })).toBe('move ABC-123 to the next sprint (triage ticket)')
+  expect(commandPrompt({ name: 'anthropic-skills:docx', args: '' })).toBe('docx')
+  expect(commandPrompt({ name: 'compact', args: 'keep the plan' })).toBe(null)
+  expect(commandPrompt({ name: 'router', args: 'stats' })).toBe(null)
 })

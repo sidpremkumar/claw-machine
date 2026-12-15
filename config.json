@@ -1,6 +1,8 @@
 {
   "enabled": true,
   "switchGuardTokens": 60000,
+  "delegateMinTokens": 150000,
+  "idleColdMs": 300000,
   "judge": {
     "enabled": true,
     "timeoutMs": 3000,
@@ -12,6 +14,16 @@
   "routeSubagents": true,
   "escalateSubagents": true,
   "delegateWhenGuarded": true,
+  "escalateViaSubagent": true,
+  "handUpBackstop": true,
+  "budget": {
+    "enabled": true,
+    "mainTokens": 200000,
+    "mainEvery": 100000,
+    "agentTokens": 150000,
+    "autoCompact": false,
+    "compactTokens": 250000
+  },
   "logPromptText": false,
   "learnThreshold": 0.5,
   "projectBiasMin": 3,
@@ -38,6 +50,7 @@
     "freshInputTokens": 6000,
     "outputTokens": 1200,
     "cacheReadRate": 0.1,
-    "cacheWriteRate": 1.25
+    "cacheWriteRate": 1.25,
+    "briefTokens": 1500
   }
 }

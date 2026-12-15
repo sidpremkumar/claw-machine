@@ -7,16 +7,31 @@ import { parseTier } from './types.ts'
 import { hashOf } from './learn.ts'
 
 const SYSTEM = `You route prompts sent to a coding assistant to a model tier. Judge the work asked for, not the topic words.
+Grade by the action asked for now, not the topic: reading, explaining, summarising, making a PR from finished work, or checking status in infra, auth or prod code is routine (T0 or T1). Changing infra, IAM, secrets or production is the hard tier (T3).
 T0: a factual question, an explanation, a lookup, reading an error message. No code change.
 T1: one small local change: a single file, a small bug, one test, a config tweak, a rename.
 T2: a change across several files, a refactor, or debugging where the cause is unclear.
-T3: architecture, system design, planning, weighing tradeoffs, or anything touching infrastructure, auth, secrets, migrations or production.
+T3: architecture, system design, planning, weighing tradeoffs, or changing infrastructure, auth, secrets, migrations or production.
 When the user's past corrections are listed, they are this user's standard: a new prompt asking for the same kind of work gets the tier the user chose for it, even where the rules above say otherwise. Ignore corrections about different kinds of work.
 Reply with JSON only.`
 
 const SUMMARY_SYSTEM = `Summarize the coding task in the user's message in at most 12 words.
 Say what kind of work it is and its scope, for example "rename one variable in a single file" or "design a caching layer across services".
 Leave out file names, identifiers, URLs, secrets, people's names and values. Reply with the summary only.`
+
+// isAutomatedPrompt: a message the app injects (a finished background task, a CI or session event), not
+// typed text. Its wrapper tag names it, e.g. <task-notification>, <ci-monitor-event>. It is not worth a judge call.
+export function isAutomatedPrompt(text: string): boolean {
+  return /^\s*<(?:task-notification|[\w-]+-(?:event|notification))(?=[\s>]|$)/i.test(text)
+}
+
+// isRelayedMessage: isAutomatedPrompt, plus the plain-text messages a headless app sends on its own: a PR-watch
+// update ("Update on pull request …"), a delegated task's report ("Delegated task …"), or a status notice
+// from a board app ("[Board] card title: agent finished — …", "…: agent needs your input", "…: PR #12 was merged"). None of them is work typed by a person,
+// so the delegation note is not added to them (it would ask for a brief on a status message).
+export function isRelayedMessage(text: string): boolean {
+  return isAutomatedPrompt(text) || /^\s*(?:Update on pull request\b|Delegated task\b|\[[^\]\n]{1,40}\][^\n]{0,300}?:\s*(?:agent\s+(?:finished|opened|started|failed|stopped|needs)\b|PR\s+#\d+\s+was\s+merged\b|the\s+user\s+answered\b))/i.test(text)
+}
 
 const cache = new Map<string, { tier: Tier; reason: string }>()
 

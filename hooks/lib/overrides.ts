@@ -81,6 +81,20 @@ export function parseFeedback(words: string): Feedback | null {
   return w === 'down' ? { dir: 'down' } : { dir: 'up' }
 }
 
+// Slash commands the router leaves alone: they bring no task of their own to route.
+const UNROUTED_COMMANDS = new Set(['compact', 'clear', 'router', 'route'])
+
+// commandPrompt: the words a slash command that asks the model (a skill, a prompt command, a built-in such as
+// /init) is routed on, or null for one the router leaves alone. The arguments come first, so a question still
+// reads as one; the name follows without a plugin prefix: "/triage-ticket ABC-123" → "ABC-123 (triage ticket)".
+export function commandPrompt(cmd: { name: string; args: string }): string | null {
+  const name = cmd.name.trim().toLowerCase()
+  if (!name || UNROUTED_COMMANDS.has(name)) return null
+  const words = name.replace(/^[^:]*:/, '').replace(/[-_]+/g, ' ').trim()
+  const args = cmd.args.trim()
+  return args ? `${args} (${words})` : words
+}
+
 export const envOff = (v: string | undefined): boolean => /^(off|0|false|no)$/i.test((v ?? '').trim())
 
 // emptyPrompt: what to do with a prompt that has no text (after a pin prefix is stripped).
