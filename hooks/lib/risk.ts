@@ -60,12 +60,31 @@ export function stripRouterFooters(text: string): string {
 // delegated task's report, an agent status notice from a board app) are skipped.
 export const PROD_PATTERN = `/${/^(?!\s*(?:<task-notification|\[[^\]\n]{1,40}\][^\n]{0,300}?:\s*(?:agent\s+(?:finished|opened|started|failed|stopped|needs)\b|PR\s+#\d+\s+was\s+merged\b|the\s+user\s+answered\b)|Update on pull request\b|Delegated task\b))[\s\S]*?(?:\b(?=(?:deploy|promot|push|roll|releas|apply|migrat|ship|flip|chang|updat|remov|delet|drop|writ|grant|revok|restart|scal|run))(?<!(?:n't|\bnot|\bnever|\bno)\b[^.\n]{0,40})\w+\b[^.\n]{0,40}?\b(?:to|in|on|into|against|from)\s+[`'"]?(?<![a-z0-9])prod(?![a-z0-9])|(?<![a-z0-9])prod(?![a-z0-9])[\s`'"_-]*(?:deploy|promot|release|rollout|migration|database|db\b|data\b|config|cluster|env\b|secret|apply|flip|service)|\b(?:deploy|promote|release|migrate)[\s:_-]+prod(?![a-z0-9])|(?:^|\s)(?:-n|--namespace|--profile|--context|--kube-context|--env|--environment|--stage|--target)[=\s]+[`'"]?prod(?![a-z0-9]))/i.source}/`
 
+// Generic words (role, policy, auth, token, schema) are everyday words in app code, so on their own they sent a
+// third of the floor's Opus prompts there. Each now counts only when the same text also names infrastructure
+// (or, for schema, a database change). Specific words (iam, rbac, oidc, terraform, secret…) still fire alone.
+const gated = (word: string, terms: string): string => `/^(?=[\\s\\S]*(?<![a-z0-9])(?:${terms})(?![a-z0-9]))[\\s\\S]*?(?<![a-z0-9])${word}(?![a-z0-9])/`
+const INFRA = 'aws|gcp|azure|iam|rbac|oidc|sso|jwt|terraform|tofu|kubectl|k8s|kubernetes|helm|eks|irsa|cluster|serviceaccount|namespace|assume|trust'
+const DB = 'migrat\\w*|alter|drop|database|db|postgres|mysql|table|column|prisma|alembic|backfill|prod|production'
+const GATED = {
+  role: gated('role', INFRA),
+  policy: gated('policy', INFRA),
+  auth: gated('auth', INFRA),
+  token: gated('token', INFRA),
+  schema: gated('schema', DB),
+}
+
 // Shipped patterns that were replaced. An existing rules.json still holding the old one gets the new one
 // (migrateRisk); a pattern you edited or added yourself is left alone.
 // An old pattern is named by its text or, for a long one, by its hashOf.
 const RETIRED_RISK: readonly { category: string; pattern: string; now: string }[] = [
   { category: 'prod', pattern: 'prod', now: PROD_PATTERN },
   { category: 'prod', pattern: 'fnv1a:b947ef1b', now: PROD_PATTERN }, // the first narrowed prod pattern
+  { category: 'iam', pattern: 'role', now: GATED.role },
+  { category: 'iam', pattern: 'policy', now: GATED.policy },
+  { category: 'iam', pattern: 'auth', now: GATED.auth },
+  { category: 'secrets', pattern: 'token', now: GATED.token },
+  { category: 'data', pattern: 'schema', now: GATED.schema },
 ]
 
 export function migrateRisk(rules: readonly RiskRule[]): { risk: RiskRule[]; changed: boolean } {
@@ -83,11 +102,11 @@ export function migrateRisk(rules: readonly RiskRule[]): { risk: RiskRule[]; cha
 }
 
 export const DEFAULT_RISK: RiskRule[] = [
-  { category: 'iam', patterns: ['iam', 'policy', 'role', 'oidc', 'sso', 'jwt', 'auth', 'rbac', 'serviceaccount'] },
-  { category: 'secrets', patterns: ['secret', 'credential', 'kms', 'vault', '.env', 'token', 'private key'] },
+  { category: 'iam', patterns: ['iam', GATED.policy, GATED.role, 'oidc', 'sso', 'jwt', GATED.auth, 'rbac', 'serviceaccount'] },
+  { category: 'secrets', patterns: ['secret', 'credential', 'kms', 'vault', '.env', GATED.token, 'private key'] },
   { category: 'iac', patterns: ['terraform', 'pulumi', '*.tf', 'cloudformation', 'helm', 'kustomization'] },
   { category: 'prod', patterns: [PROD_PATTERN, 'production', 'drop table', 'delete', 'destroy', 'rm -rf', 'force push', '--force'] },
-  { category: 'data', patterns: ['migration', 'schema', 'backfill', 'alembic', 'prisma migrate'] },
+  { category: 'data', patterns: ['migration', GATED.schema, 'backfill', 'alembic', 'prisma migrate'] },
   { category: 'compliance', patterns: ['cmmc', 'hipaa', 'phi', 'soc 2', 'audit log', 'encryption'] },
   { category: 'network', patterns: ['security group', 'vpc', 'firewall', 'ingress', 'networkpolicy', 'route 53'] },
 ]

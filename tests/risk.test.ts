@@ -156,11 +156,11 @@ test('the prod pattern skips mentions, negations and relayed messages', async ()
 const INTERIM = "/^(?!\\s*(?:<task-notification|\\[[^\\]\\n]{1,40}\\][^\\n]{0,300}?:\\s*agent\\s+(?:finished|opened|started|failed|stopped)\\b|Update on pull request\\b|Delegated task\\b))[\\s\\S]*?(?:\\b(?=(?:deploy|promot|push|roll|releas|apply|migrat|ship|flip|chang|updat|remov|delet|drop|writ|grant|revok|restart|scal|run))(?<!(?:n't|\\bnot|\\bnever|\\bno)\\b[^.\\n]{0,40})\\w+\\b[^.\\n]{0,40}?\\b(?:to|in|on|into|against|from)\\s+[`'\"]?(?<![a-z0-9])prod(?![a-z0-9])|(?<![a-z0-9])prod(?![a-z0-9])[\\s`'\"_-]*(?:deploy|promot|release|rollout|migration|database|db\\b|data\\b|config|cluster|env\\b|secret|apply|flip|service)|\\b(?:deploy|promote|release|migrate)[\\s:_-]+prod(?![a-z0-9])|(?:^|\\s)(?:-n|--namespace|--profile|--context|--kube-context|--env|--environment|--stage|--target)[=\\s]+[`'\"]?prod(?![a-z0-9]))/"
 
 test('an existing rules.json moves off the bare prod pattern, and off the first narrowed one', async () => {
-  const old = [{ category: 'prod', patterns: ['prod', 'production', 'delete'] }, { category: 'iam', patterns: ['role'] }]
+  const old = [{ category: 'prod', patterns: ['prod', 'production', 'delete'] }, { category: 'iam', patterns: ['jwt'] }]
   const m = migrateRisk(old)
   expect(m.changed).toBe(true)
   expect(m.risk[0]!.patterns).toEqual([PROD_PATTERN, 'production', 'delete'])
-  expect(m.risk[1]!.patterns).toEqual(['role'])
+  expect(m.risk[1]!.patterns).toEqual(['jwt'])
   expect(migrateRisk([{ category: 'prod', patterns: [INTERIM, 'delete'] }]).risk[0]!.patterns).toEqual([PROD_PATTERN, 'delete'])
   // already current, or patterns of your own, are left alone
   expect(migrateRisk(m.risk).changed).toBe(false)
@@ -168,4 +168,25 @@ test('an existing rules.json moves off the bare prod pattern, and off the first 
   expect(migrateRisk([{ category: 'mine', patterns: ['prod'] }]).changed).toBe(false)
   // the shipped defaults already hold the new one
   expect(migrateRisk(DEFAULT_RISK).changed).toBe(false)
+})
+
+test('generic words fire only beside infrastructure, specific ones fire alone', async () => {
+  // everyday app code
+  expect(riskMatches('add a role prop to the Avatar component', [], R)).toEqual([])
+  expect(riskMatches('the auth form should show an error', [], R)).toEqual([])
+  expect(riskMatches('fix the token count in the tooltip', [], R)).toEqual([])
+  expect(riskMatches('rename the policy field in the schema', [], R)).toEqual([])
+  // the same words with infrastructure in the text
+  expect(riskMatches('attach the role to the eks cluster', [], R)).toEqual(['iam:' + R.find((c) => c.category === 'iam' && c.pattern.includes('role'))!.pattern])
+  expect(riskMatches('drop the legacy column from the schema', [], R).some((m) => m.startsWith('data:'))).toBe(true)
+  // specific words still fire on their own
+  expect(riskMatches('rotate the rbac bindings', [], R)).toEqual(['iam:rbac'])
+  expect(riskMatches('read the secret from vault', [], R).sort()).toEqual(['secrets:secret', 'secrets:vault'])
+})
+
+test('an existing rules.json holding the bare generic words gets the gated ones', async () => {
+  const m = migrateRisk([{ category: 'iam', patterns: ['iam', 'policy', 'role', 'auth'] }, { category: 'secrets', patterns: ['token'] }, { category: 'data', patterns: ['schema'] }])
+  expect(m.changed).toBe(true)
+  expect(m.risk.flatMap((r) => r.patterns).filter((p) => ['policy', 'role', 'auth', 'token', 'schema'].includes(p))).toEqual([])
+  expect(migrateRisk(m.risk).changed).toBe(false)
 })
